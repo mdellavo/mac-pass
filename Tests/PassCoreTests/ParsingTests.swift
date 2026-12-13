@@ -56,7 +56,7 @@ import Testing
 
 @Suite struct StoreTests {
     func makeStore() throws -> URL {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("macpass-scan-\(UUID().uuidString)")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pass-macos-scan-\(UUID().uuidString)")
         let fm = FileManager.default
         for dir in ["web", "web/social", "empty", ".git/objects", "banks"] {
             try fm.createDirectory(at: root.appendingPathComponent(dir), withIntermediateDirectories: true)

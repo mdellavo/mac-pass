@@ -2,13 +2,13 @@ import AppKit
 import SwiftUI
 
 @main
-struct MacPassApp: App {
+struct PassForMacOSApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = AppModel()
     @AppStorage(SettingsKey.showInMenuBar) private var showInMenuBar = true
 
     var body: some Scene {
-        Window("MacPass", id: "main") {
+        Window("Pass for macOS", id: "main") {
             ContentView()
                 .environment(model)
                 .frame(minWidth: 720, minHeight: 440)
@@ -72,7 +72,7 @@ struct MacPassApp: App {
             }
         }
 
-        MenuBarExtra("MacPass", systemImage: "key.fill", isInserted: $showInMenuBar) {
+        MenuBarExtra("Pass for macOS", systemImage: "key.fill", isInserted: $showInMenuBar) {
             MenuBarContent()
                 .environment(model)
         }
@@ -95,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
     }
 
-    /// With the menu bar item on, closing the window keeps MacPass running there.
+    /// With the menu bar item on, closing the window keeps Pass for macOS running there.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         !UserDefaults.standard.bool(forKey: SettingsKey.showInMenuBar)
     }

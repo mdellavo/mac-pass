@@ -66,8 +66,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" "dist/MacPass-$VERSION.zip" dist/macpass.rb \
-            --title "MacPass $VERSION" --generate-notes
+          gh release create "$GITHUB_REF_NAME" "dist/pass-macos-$VERSION.zip" dist/pass-macos.rb \
+            --title "Pass for macOS $VERSION" --generate-notes
 
       - name: Update Homebrew tap
         if: env.TAP_TOKEN != ''
@@ -75,10 +75,10 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           git clone "https://x-access-token:${TAP_TOKEN}@github.com/mdellavo/homebrew-tap.git" "$RUNNER_TEMP/tap"
           mkdir -p "$RUNNER_TEMP/tap/Casks"
-          cp dist/macpass.rb "$RUNNER_TEMP/tap/Casks/macpass.rb"
+          cp dist/pass-macos.rb "$RUNNER_TEMP/tap/Casks/pass-macos.rb"
           cd "$RUNNER_TEMP/tap"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Casks/macpass.rb
-          git commit -m "macpass $VERSION"
+          git add Casks/pass-macos.rb
+          git commit -m "pass-macos $VERSION"
           git push

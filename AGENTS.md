@@ -4,7 +4,7 @@ Guidance for AI coding agents working in this repository.
 
 ## What this is
 
-MacPass is a native macOS (SwiftUI) front end for [pass](https://www.passwordstore.org/).
+Pass for macOS (repo and cask `pass-macos`, executable target `PassForMacOS`) is a native macOS (SwiftUI) front end for [pass](https://www.passwordstore.org/).
 It **wraps the user's installed `pass` and `gpg`**: it never handles private keys or
 passphrases itself. Passphrase prompts come from `gpg-agent` via `pinentry-mac`.
 
@@ -18,7 +18,7 @@ passphrases itself. Passphrase prompts come from `gpg-agent` via `pinentry-mac`.
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer  # if xcode-select points at the Command Line Tools
 swift build
 swift test                 # Swift Testing; integration tests need gpg and pass installed
-scripts/build-app.sh       # produces dist/MacPass.app (ad-hoc signed; UNIVERSAL=1 for arm64+x86_64)
+scripts/build-app.sh       # produces dist/Pass for macOS.app (ad-hoc signed; UNIVERSAL=1 for arm64+x86_64)
 scripts/release.sh 1.0.0   # Developer ID sign + notarize + zip + cask (needs credentials)
 ```
 
@@ -30,7 +30,7 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   (`ProcessRunner.swift`), store scanning, path safety and search (`Store.swift`), entry
   parsing (`Entry.swift`), decryptors and errors (`Decryption.swift`), setup checks
   (`Diagnostics.swift`). Put logic here so it can be tested.
-- `Sources/MacPass`: SwiftUI app. `AppModel` (`@MainActor @Observable`) owns all state; the views
+- `Sources/PassForMacOS`: SwiftUI app. `AppModel` (`@MainActor @Observable`) owns all state; the views
   read it from the environment.
 - `Tests/PassCoreTests`: unit tests, plus `IntegrationTests` that create a throwaway
   `GNUPGHOME` and store under `/tmp/mpt.*` and delete them afterwards.
@@ -40,7 +40,7 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - `docs/` is the GitHub Pages site (`docs/index.html`, served from `main` /docs) and holds the README images.
 - `scripts/capture-screenshots.sh` regenerates `docs/images`. It builds a demo store with fake entries
   (`scripts/make-demo-store.sh`), then runs a debug build under a separate bundle id with
-  `MACPASS_DEMO_OUTPUT` set. `DemoDirector` (`Sources/MacPass/DemoCapture.swift`, `#if DEBUG` only)
+  `PASS_MACOS_DEMO_OUTPUT` set. `DemoDirector` (`Sources/PassForMacOS/DemoCapture.swift`, `#if DEBUG` only)
   scripts the UI and draws each window with `cacheDisplay`, so no Screen Recording permission is needed.
   Re-run it after UI changes. Never point it at a real store.
 
@@ -49,7 +49,7 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - **Never pass secrets as process arguments.** Use stdin and stdout pipes (`ProcessRunner`).
 - **Never touch the user's real `~/.gnupg` or `~/.password-store` in tests.** Use `TestSandbox`.
 - **Never log, print or persist decrypted content.** Decrypted data lives only in `AppModel.detail`
-  and is dropped when the selection changes or MacPass locks (`AppModel.lock`).
+  and is dropped when the selection changes or the app locks (`AppModel.lock`).
 - **Secrets are masked by default.** Use `SecretValue` (fields) or `maskedRaw` (raw view). Masks are a
   fixed length (`PassEntry.mask`) so they don't leak secret length. Reveals reset when the app
   resigns active (`AppModel.concealAll`).
@@ -88,9 +88,8 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - M3 (`FuzzyMatcher` / `StoreSearch`, opt-in `ContentSearch`, FSEvents `StoreWatcher`): done.
 - M4 (`MenuBarExtra`, `QuickAccessPanelController` and Carbon `GlobalHotKey`, Dock toggle, `SMAppService` login item): done.
 - M5 (`TOTP`, Large Type and QR sheet, favorites and recents, `GitInfo` details and status,
-  `scripts/release.sh`, `packaging/macpass.rb.template`, CI and release workflows): done.
+  `scripts/release.sh`, `packaging/pass-macos.rb.template`, CI and release workflows): done.
   Before the first release you still need a Developer ID certificate, notary credentials, the tap repo
-  and the release secrets. The `macpass` cask token and the app name clash with the existing
-  KeePass app "MacPass" in homebrew/cask, so pick a new name first.
+  and the release secrets. Don't reuse the old name "MacPass": it belongs to an unrelated KeePass app in homebrew/cask.
 - v1.x: Auto-Type, entry history from git, field search syntax, expiry dates and tags, attachments, Touch ID.
 - v2: editing, password generator, git sync, health report, ssh-agent, import.

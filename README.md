@@ -1,19 +1,19 @@
-# MacPass
+# Pass for macOS
 
 **A native macOS app for [pass](https://www.passwordstore.org/), the standard Unix password manager.**
 
-[![CI](https://github.com/mdellavo/mac-pass/actions/workflows/ci.yml/badge.svg)](https://github.com/mdellavo/mac-pass/actions/workflows/ci.yml)
+[![CI](https://github.com/mdellavo/pass-macos/actions/workflows/ci.yml/badge.svg)](https://github.com/mdellavo/pass-macos/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black)
 
-MacPass is a SwiftUI front end for your existing `pass` store. It wraps the `pass` and `gpg`
+Pass for macOS is a SwiftUI front end for your existing `pass` store. It wraps the `pass` and `gpg`
 you already have installed: your keys stay in `~/.gnupg`, `gpg-agent` asks for your passphrase
 through `pinentry-mac`, and the store stays plain `pass` files, so the command line, git sync
 and your phone app keep working alongside it.
 
-**Website:** https://mdellavo.github.io/mac-pass/
+**Website:** https://mdellavo.github.io/pass-macos/
 
-![MacPass main window](docs/images/main.png)
+![Pass for macOS main window](docs/images/main.png)
 
 > **Status:** early development. Version 1 is read-only: browse, search, view and copy.
 > Editing comes in version 2. Screenshots use a demo store with made-up data.
@@ -51,7 +51,7 @@ and your phone app keep working alongside it.
   can optionally make `gpg-agent` forget cached passphrases.
 - **No secrets on disk or in arguments**: decrypted text stays in memory, passes through pipes rather
   than command-line arguments, and favorites and recents store entry names only
-- **Read-only git**: MacPass never fetches, pulls, pushes or commits
+- **Read-only git**: Pass for macOS never fetches, pulls, pushes or commits
 
 ### More screenshots
 
@@ -67,7 +67,7 @@ and your phone app keep working alongside it.
 ### Homebrew (once the first release is published)
 
 ```sh
-brew install mdellavo/tap/macpass
+brew install mdellavo/tap/pass-macos
 ```
 
 The cask installs `gnupg`, `pass` and `pinentry-mac` as dependencies.
@@ -78,15 +78,15 @@ Requirements: macOS 14 or later, Xcode 16 or later (Swift 6), and Homebrew.
 
 ```sh
 brew install gnupg pass pinentry-mac
-git clone https://github.com/mdellavo/mac-pass.git
-cd mac-pass
-scripts/build-app.sh            # builds dist/MacPass.app
-cp -R dist/MacPass.app /Applications/
+git clone https://github.com/mdellavo/pass-macos.git
+cd pass-macos
+scripts/build-app.sh            # builds dist/Pass for macOS.app
+cp -R "dist/Pass for macOS.app" /Applications/
 ```
 
 ### Set up the passphrase prompt
 
-MacPass needs a graphical pinentry so GnuPG can ask for your passphrase. Add this line to
+Pass for macOS needs a graphical pinentry so GnuPG can ask for your passphrase. Add this line to
 `~/.gnupg/gpg-agent.conf`, then restart the agent:
 
 ```sh
@@ -94,10 +94,10 @@ echo "pinentry-program $(brew --prefix)/bin/pinentry-mac" >> ~/.gnupg/gpg-agent.
 gpgconf --kill gpg-agent
 ```
 
-**MacPass → Check Setup…** checks this and everything else MacPass needs (gpg, pass, your secret
+**Pass for macOS → Check Setup…** checks this and everything else the app needs (gpg, pass, your secret
 keys and the store), and shows a command to copy for anything that's missing.
 
-MacPass uses `$PASSWORD_STORE_DIR` or `~/.password-store`. You can choose another store in
+The app uses `$PASSWORD_STORE_DIR` or `~/.password-store`. You can choose another store in
 **Settings → General**.
 
 ## Keyboard shortcuts
@@ -149,14 +149,14 @@ MacPass uses `$PASSWORD_STORE_DIR` or `~/.password-store`. You can choose anothe
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # if xcode-select points at the Command Line Tools
 swift test                      # unit tests plus integration tests with a throwaway GNUPGHOME
-scripts/build-app.sh            # dist/MacPass.app (UNIVERSAL=1 for arm64 + x86_64)
+scripts/build-app.sh            # dist/Pass for macOS.app (UNIVERSAL=1 for arm64 + x86_64)
 scripts/capture-screenshots.sh  # regenerate docs/images from a demo store with made-up data
 ```
 
 | Path | What it holds |
 |---|---|
 | `Sources/PassCore` | Logic with no UI: tools, processes, store scanning, search, parsing, TOTP, git, clipboard |
-| `Sources/MacPass` | The SwiftUI app |
+| `Sources/PassForMacOS` | The SwiftUI app |
 | `Tests/PassCoreTests` | Swift Testing suites |
 | `scripts/` | Build, release, demo store and screenshot scripts |
 | `docs/` | GitHub Pages site and images |
@@ -166,15 +166,15 @@ See [AGENTS.md](AGENTS.md) for architecture notes and the security rules contrib
 
 ### Releasing
 
-MacPass ships as a Developer ID–signed, notarized Homebrew cask.
+Pass for macOS ships as a Developer ID–signed, notarized Homebrew cask.
 
 1. One-time setup (needs an Apple Developer Program membership): create a *Developer ID Application*
    certificate, store notary credentials with `xcrun notarytool store-credentials`, and create the
    `mdellavo/homebrew-tap` repository.
 2. Locally: `SIGN_IDENTITY="Developer ID Application: … (TEAMID)" NOTARY_PROFILE=… scripts/release.sh 1.0.0`
-   produces `dist/MacPass-1.0.0.zip` and `dist/macpass.rb`.
+   produces `dist/pass-macos-1.0.0.zip` and `dist/pass-macos.rb`.
 3. Or in CI: add the secrets listed in `.github/workflows/release.yml` and push a `v1.0.0` tag.
 
 ## License
 
-MacPass is free software, licensed under the [GNU General Public License v3.0](LICENSE).
+Pass for macOS is free software, licensed under the [GNU General Public License v3.0](LICENSE).

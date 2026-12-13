@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 /// Debug builds only: drives the UI through a scripted tour and saves window images and
 /// animated GIFs for the README and website. Run it with `scripts/capture-screenshots.sh`,
-/// which points MacPass at a demo store made by `scripts/make-demo-store.sh`.
+/// which points Pass for macOS at a demo store made by `scripts/make-demo-store.sh`.
 ///
 /// Windows are drawn with `cacheDisplay`, so no Screen Recording permission is needed.
 /// It never writes to the clipboard.
@@ -17,7 +17,7 @@ final class DemoDirector {
     private weak var window: NSWindow?
 
     init?(model: AppModel) {
-        guard let path = ProcessInfo.processInfo.environment["MACPASS_DEMO_OUTPUT"], !path.isEmpty else { return nil }
+        guard let path = ProcessInfo.processInfo.environment["PASS_MACOS_DEMO_OUTPUT"], !path.isEmpty else { return nil }
         self.model = model
         output = URL(fileURLWithPath: path, isDirectory: true)
     }
@@ -262,7 +262,7 @@ final class DemoDirector {
     }
 
     private func finish(_ message: String) {
-        print("MacPass demo capture: \(message) → \(output.path)")
+        print("Pass for macOS demo capture: \(message) → \(output.path)")
         NSApp.terminate(nil)
     }
 }

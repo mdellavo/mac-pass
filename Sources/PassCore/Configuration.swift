@@ -1,6 +1,6 @@
 import Foundation
 
-/// Locations of the command-line tools MacPass wraps.
+/// Locations of the command-line tools Pass for macOS wraps.
 public struct ToolPaths: Sendable, Equatable {
     public var gpg: URL?
     public var pass: URL?

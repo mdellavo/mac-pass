@@ -1,7 +1,7 @@
 import AppKit
 import CoreGraphics
 
-/// Locks MacPass when the screen locks, the screen saver starts, the Mac sleeps,
+/// Locks Pass for macOS when the screen locks, the screen saver starts, the Mac sleeps,
 /// the user switches away (fast user switching), or the Mac has been idle too long.
 @MainActor
 final class AutoLockMonitor {

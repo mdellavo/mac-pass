@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds dist/MacPass.app from the Swift package.
+# Builds dist/Pass for macOS.app from the Swift package.
 #
 # Usage: scripts/build-app.sh [debug|release]
 # Environment:
@@ -19,13 +19,13 @@ fi
 ARCH_FLAGS=()
 if [[ "${UNIVERSAL:-0}" == "1" ]]; then ARCH_FLAGS=(--arch arm64 --arch x86_64); fi
 
-swift build -c "$CONFIG" --product MacPass ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}
+swift build -c "$CONFIG" --product PassForMacOS ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}
 BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"})"
 
-APP=dist/MacPass.app
+APP="dist/Pass for macOS.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN_DIR/MacPass" "$APP/Contents/MacOS/MacPass"
+cp "$BIN_DIR/PassForMacOS" "$APP/Contents/MacOS/PassForMacOS"
 cp Support/Info.plist "$APP/Contents/Info.plist"
 if [[ -n "${VERSION:-}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION#v}" "$APP/Contents/Info.plist"
@@ -34,7 +34,7 @@ if [[ -n "${BUILD_NUMBER:-}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
 fi
 
-# Hardened runtime is required for notarization. MacPass needs no entitlements:
+# Hardened runtime is required for notarization. Pass for macOS needs no entitlements:
 # it is not sandboxed, and launching gpg/pass/git is allowed under the hardened runtime.
 codesign --force --timestamp=none --options runtime --sign "${SIGN_IDENTITY:--}" "$APP"
 

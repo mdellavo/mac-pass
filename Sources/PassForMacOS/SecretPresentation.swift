@@ -26,7 +26,7 @@ struct OneTimeCodeRow: View {
                     Menu {
                         Button("Show Setup QR Code…") {
                             model.present(field.value.lowercased().hasPrefix("otpauth://") ? field.value
-                                          : "otpauth://totp/MacPass?secret=\(field.value)",
+                                          : "otpauth://totp/PassForMacOS?secret=\(field.value)",
                                           label: "One-time password setup", mode: .qrCode)
                         }
                     } label: {
@@ -66,7 +66,7 @@ struct CountdownRing: View {
 // MARK: - Large Type and QR code
 
 /// Shows a secret in large characters (numbered, digits and symbols coloured) for typing on
-/// another device, or as a QR code. Closes when MacPass loses focus or locks.
+/// another device, or as a QR code. Closes when Pass for macOS loses focus or locks.
 struct LargeTypeSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss

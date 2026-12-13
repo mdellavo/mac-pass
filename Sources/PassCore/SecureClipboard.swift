@@ -5,7 +5,7 @@ import AppKit
 /// - `org.nspasteboard.ConcealedType` and `TransientType` markers (nspasteboard.org), so
 ///   clipboard managers such as Maccy, Raycast and Alfred do not record the value.
 /// - `.currentHostOnly`, so the value does not travel to other devices over Universal Clipboard.
-/// - Auto-clear after a delay, only if the clipboard still holds what MacPass put there.
+/// - Auto-clear after a delay, only if the clipboard still holds what Pass for macOS put there.
 /// - Clearing at quit.
 @MainActor
 public final class SecureClipboard {
@@ -17,7 +17,7 @@ public final class SecureClipboard {
     private var ownedChangeCount: Int?
     private var clearTask: Task<Void, Never>?
 
-    /// Called when MacPass gives up the clipboard: cleared by timer, on lock, or overwritten
+    /// Called when Pass for macOS gives up the clipboard: cleared by timer, on lock, or overwritten
     /// by another copy and then checked.
     public var onRelease: (() -> Void)?
 
@@ -30,7 +30,7 @@ public final class SecureClipboard {
         }
     }
 
-    /// Whether the clipboard still holds MacPass's last copy.
+    /// Whether the clipboard still holds the app's last copy.
     public var ownsContents: Bool {
         ownedChangeCount != nil && ownedChangeCount == pasteboard.changeCount
     }
@@ -54,7 +54,7 @@ public final class SecureClipboard {
         }
     }
 
-    /// Clears the clipboard if it still holds MacPass's copy. Leaves anything copied
+    /// Clears the clipboard if it still holds the app's copy. Leaves anything copied
     /// later by the user alone.
     public func clearIfOwned() {
         clearTask?.cancel()
@@ -69,7 +69,7 @@ public final class SecureClipboard {
 /// Talks to the running gpg-agent.
 public enum GPGAgent {
     /// Makes gpg-agent forget cached passphrases (`gpgconf --reload gpg-agent`).
-    /// This affects every program that uses GnuPG, not just MacPass.
+    /// This affects every program that uses GnuPG, not just Pass for macOS.
     public static func forgetPassphrases(configuration: PassConfiguration) async throws {
         guard let gpgconf = configuration.tools.gpgconf else { throw PassError.toolMissing("gpgconf") }
         let result = try await ProcessRunner.run(gpgconf, arguments: ["--reload", "gpg-agent"],

@@ -5,15 +5,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>MacPass</string>
+	<string>Pass for macOS</string>
 	<key>CFBundleExecutable</key>
-	<string>MacPass</string>
+	<string>PassForMacOS</string>
 	<key>CFBundleIdentifier</key>
-	<string>io.github.mdellavo.macpass</string>
+	<string>io.github.mdellavo.pass-macos</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>MacPass</string>
+	<string>Pass for macOS</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

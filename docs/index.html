@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MacPass: a native macOS app for pass</title>
-  <meta name="description" content="MacPass is a native macOS app for pass, the standard Unix password manager. Fuzzy search, Quick Access from any app, one-time codes, and careful clipboard handling. Your keys never leave GnuPG.">
-  <meta property="og:title" content="MacPass: a native macOS app for pass">
+  <title>Pass for macOS: a native macOS app for pass</title>
+  <meta name="description" content="Pass for macOS is a native macOS app for pass, the standard Unix password manager. Fuzzy search, Quick Access from any app, one-time codes, and careful clipboard handling. Your keys never leave GnuPG.">
+  <meta property="og:title" content="Pass for macOS: a native macOS app for pass">
   <meta property="og:description" content="Browse, search and copy from your pass store in a native Mac app. Your keys stay in GnuPG.">
-  <meta property="og:image" content="https://mdellavo.github.io/mac-pass/images/main.png">
+  <meta property="og:image" content="https://mdellavo.github.io/pass-macos/images/main.png">
   <meta name="color-scheme" content="dark">
   <style>
     :root {
@@ -162,13 +162,13 @@
 <body>
   <nav>
     <div class="wrap">
-      <a class="brand" href="#"><span aria-hidden="true">🔑</span> MacPass</a>
+      <a class="brand" href="#"><span aria-hidden="true">🔑</span> Pass for macOS</a>
       <div class="links">
         <a href="#features">Features</a>
         <a href="#tour">Tour</a>
         <a href="#install">Install</a>
         <a href="#roadmap">Roadmap</a>
-        <a href="https://github.com/mdellavo/mac-pass">GitHub</a>
+        <a href="https://github.com/mdellavo/pass-macos">GitHub</a>
       </div>
     </div>
   </nav>
@@ -178,16 +178,16 @@
       <span class="badge">Free and open source · GPL-3.0 · macOS 14+</span>
       <h1>Your <span>pass</span> store,<br>at home on the Mac.</h1>
       <p class="lede">
-        MacPass is a native macOS app for <a href="https://www.passwordstore.org/">pass</a>, the standard Unix
+        Pass for macOS is a native macOS app for <a href="https://www.passwordstore.org/">pass</a>, the standard Unix
         password manager. It wraps the <code>pass</code> and <code>gpg</code> you already use, so your keys never
         leave GnuPG and your store stays plain files.
       </p>
       <div class="cta">
-        <a class="button primary" href="#install">Install MacPass</a>
-        <a class="button" href="https://github.com/mdellavo/mac-pass">View on GitHub</a>
+        <a class="button primary" href="#install">Install Pass for macOS</a>
+        <a class="button" href="https://github.com/mdellavo/pass-macos">View on GitHub</a>
       </div>
       <div class="shot">
-        <img src="images/main.png" alt="MacPass main window: a store tree with favorites on the left, and an entry with a masked password, username, URL, a live one-time code, notes and git details on the right." width="1080" height="720">
+        <img src="images/main.png" alt="Pass for macOS main window: a store tree with favorites on the left, and an entry with a masked password, username, URL, a live one-time code, notes and git details on the right." width="1080" height="720">
       </div>
       <p class="note">Screenshots use a demo store with made-up data.</p>
     </div>
@@ -236,7 +236,7 @@
         <div class="card">
           <div class="icon" aria-hidden="true">⑂</div>
           <h3>Git-aware, read-only</h3>
-          <p>See each entry's last commit and the store's branch and sync status. MacPass never fetches, pulls, pushes or commits.</p>
+          <p>See each entry's last commit and the store's branch and sync status. Pass for macOS never fetches, pulls, pushes or commits.</p>
         </div>
         <div class="card">
           <div class="icon" aria-hidden="true">✓</div>
@@ -271,7 +271,7 @@
           <p>Press <kbd>⇧⌘Space</kbd> wherever you are. The panel floats over the app you're using, so the password goes straight back into it.</p>
           <ul>
             <li><kbd>↩</kbd> password · <kbd>⌥↩</kbd> username · <kbd>⌃↩</kbd> one-time code</li>
-            <li><kbd>⌘↩</kbd> opens the entry in MacPass</li>
+            <li><kbd>⌘↩</kbd> opens the entry in Pass for macOS</li>
             <li>Favorites and recent entries before you type</li>
           </ul>
         </div>
@@ -281,7 +281,7 @@
       <div class="demo">
         <div>
           <h3>Right there in the menu bar</h3>
-          <p>The same search lives in the menu bar, with favorites and recent entries ready before you type. Run MacPass from the menu bar only if you prefer no Dock icon.</p>
+          <p>The same search lives in the menu bar, with favorites and recent entries ready before you type. Run Pass for macOS from the menu bar only if you prefer no Dock icon.</p>
         </div>
         <div class="media"><img src="images/menu-bar.gif" alt="The menu bar panel: favorites listed, then typing bank finds acme-bank." width="380" height="420" loading="lazy"></div>
       </div>
@@ -308,25 +308,25 @@
   <section id="install">
     <div class="wrap">
       <h2>Install</h2>
-      <p class="section-lede">MacPass needs macOS 14 or later and works with the <code>gnupg</code>, <code>pass</code> and <code>pinentry-mac</code> packages from Homebrew.</p>
+      <p class="section-lede">It needs macOS 14 or later and works with the <code>gnupg</code>, <code>pass</code> and <code>pinentry-mac</code> packages from Homebrew.</p>
       <div class="steps">
         <div class="card">
           <h3>Homebrew <span class="pill">first release coming soon</span></h3>
           <p>The cask installs gnupg, pass and pinentry-mac for you.</p>
-          <pre>brew install mdellavo/tap/macpass</pre>
+          <pre>brew install mdellavo/tap/pass-macos</pre>
         </div>
         <div class="card">
           <h3>From source</h3>
           <p>Needs Xcode 16 or later.</p>
           <pre>brew install gnupg pass pinentry-mac
-git clone https://github.com/mdellavo/mac-pass.git
-cd mac-pass
+git clone https://github.com/mdellavo/pass-macos.git
+cd pass-macos
 scripts/build-app.sh
-cp -R dist/MacPass.app /Applications/</pre>
+cp -R "dist/Pass for macOS.app" /Applications/</pre>
         </div>
         <div class="card">
           <h3>Passphrase prompt</h3>
-          <p>Let GnuPG ask for your passphrase in a Mac window. MacPass's Setup Check confirms this works.</p>
+          <p>Let GnuPG ask for your passphrase in a Mac window. The app's Setup Check confirms this works.</p>
           <pre>echo "pinentry-program $(brew --prefix)/bin/pinentry-mac" \
   >> ~/.gnupg/gpg-agent.conf
 gpgconf --kill gpg-agent</pre>
@@ -338,7 +338,7 @@ gpgconf --kill gpg-agent</pre>
   <section id="roadmap">
     <div class="wrap">
       <h2>Roadmap</h2>
-      <p class="section-lede">Built in the open. Follow along or contribute on <a href="https://github.com/mdellavo/mac-pass">GitHub</a>.</p>
+      <p class="section-lede">Built in the open. Follow along or contribute on <a href="https://github.com/mdellavo/pass-macos">GitHub</a>.</p>
       <div class="roadmap">
         <div class="card">
           <h3>Version 1 · read-only</h3>
@@ -385,8 +385,8 @@ gpgconf --kill gpg-agent</pre>
 
   <footer>
     <div class="wrap">
-      <span>MacPass is free software under the <a href="https://github.com/mdellavo/mac-pass/blob/main/LICENSE">GPL-3.0</a>. Not affiliated with the pass project.</span>
-      <span><a href="https://github.com/mdellavo/mac-pass">GitHub</a> · <a href="https://github.com/mdellavo/mac-pass/issues">Issues</a> · <a href="https://www.passwordstore.org/">passwordstore.org</a></span>
+      <span>Pass for macOS is free software under the <a href="https://github.com/mdellavo/pass-macos/blob/main/LICENSE">GPL-3.0</a>. Not affiliated with the pass project.</span>
+      <span><a href="https://github.com/mdellavo/pass-macos">GitHub</a> · <a href="https://github.com/mdellavo/pass-macos/issues">Issues</a> · <a href="https://www.passwordstore.org/">passwordstore.org</a></span>
     </div>
   </footer>
 

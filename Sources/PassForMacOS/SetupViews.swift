@@ -2,7 +2,7 @@ import AppKit
 import PassCore
 import SwiftUI
 
-/// The setup check: what MacPass found and how to fix what is missing.
+/// The setup check: what Pass for macOS found and how to fix what is missing.
 struct DiagnosticsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -95,11 +95,11 @@ struct SecuritySettingsView: View {
                     ForEach([10, 20, 45, 90], id: \.self) { Text("\($0) seconds").tag($0) }
                     Text("Never").tag(0)
                 }
-                Toggle("Clear clipboard when MacPass locks", isOn: $clearClipboardOnLock)
+                Toggle("Clear clipboard when Pass for macOS locks", isOn: $clearClipboardOnLock)
             } header: {
                 Text("Clipboard")
             } footer: {
-                Text("Copies are marked so clipboard managers skip them, and they stay off Universal Clipboard. MacPass only clears the clipboard if it still holds what MacPass copied.")
+                Text("Copies are marked so clipboard managers skip them, and they stay off Universal Clipboard. Pass for macOS only clears the clipboard if it still holds what Pass for macOS copied.")
             }
             Section("Revealing") {
                 Picker("Hide revealed secrets after", selection: $revealHideSeconds) {
@@ -115,7 +115,7 @@ struct SecuritySettingsView: View {
             } header: {
                 Text("History")
             } footer: {
-                Text("Recent entries and favorites are stored as entry names in MacPass's preferences. Their contents are never stored.")
+                Text("Recent entries and favorites are stored as entry names in the app's preferences. Their contents are never stored.")
             }
             Section {
                 Toggle("Lock when the screen locks or the Mac sleeps", isOn: $lockOnScreenLock)

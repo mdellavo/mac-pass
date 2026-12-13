@@ -112,7 +112,7 @@ final class Counter: @unchecked Sendable {
     /// FSEvents timing varies (CI machines can deliver late events), so this only checks
     /// that a real change is reported.
     @Test func reportsChanges() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("macpass-watch-\(UUID().uuidString)")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pass-macos-watch-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 

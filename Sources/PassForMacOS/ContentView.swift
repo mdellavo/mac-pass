@@ -244,7 +244,7 @@ struct SearchResultsList: View {
         .confirmationDialog("Search inside all entries?", isPresented: $confirmContentSearch) {
             Button("Decrypt and Search") { model.startContentSearch() }
         } message: {
-            Text("MacPass will decrypt every entry to search usernames, URLs, other plain fields and notes. Passwords and secret fields are never searched. Results are cleared when you change the search or MacPass locks.")
+            Text("Pass for macOS will decrypt every entry to search usernames, URLs, other plain fields and notes. Passwords and secret fields are never searched. Results are cleared when you change the search or Pass for macOS locks.")
         }
     }
 }

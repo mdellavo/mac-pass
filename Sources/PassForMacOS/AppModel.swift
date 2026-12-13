@@ -60,9 +60,9 @@ enum LockReason {
 
     var message: String {
         switch self {
-        case .manual: "You locked MacPass."
-        case .screenLocked: "MacPass locked when the screen locked or the Mac went to sleep."
-        case .idle: "MacPass locked after a period of inactivity."
+        case .manual: "You locked Pass for macOS."
+        case .screenLocked: "Pass for macOS locked when the screen locked or the Mac went to sleep."
+        case .idle: "Pass for macOS locked after a period of inactivity."
         }
     }
 }

@@ -18,7 +18,7 @@ enum AppBehavior {
         SMAppService.mainApp.status == .enabled
     }
 
-    /// Registers or unregisters MacPass as a login item. macOS may ask the user to approve
+    /// Registers or unregisters Pass for macOS as a login item. macOS may ask the user to approve
     /// it in System Settings → General → Login Items.
     static func setOpensAtLogin(_ enabled: Bool) throws {
         if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }

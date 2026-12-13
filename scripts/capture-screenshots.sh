@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerates the screenshots and GIFs in docs/images from a demo store with fake data.
-# Uses a debug build with its own bundle id, so your MacPass settings are not touched.
+# Uses a debug build with its own bundle id, so your Pass for macOS settings are not touched.
 #
 # Usage: scripts/capture-screenshots.sh [output-dir]   (default: docs/images)
 set -euo pipefail
@@ -15,13 +15,13 @@ trap 'GNUPGHOME="$WORK/gnupg" gpgconf --kill gpg-agent 2>/dev/null || true; rm -
 
 scripts/make-demo-store.sh "$WORK" >/dev/null
 scripts/build-app.sh debug >/dev/null
-APP="$WORK/MacPassDemo.app"
-cp -R dist/MacPass.app "$APP"
-/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier io.github.mdellavo.macpass.demo" "$APP/Contents/Info.plist"
+APP="$WORK/PassForMacOSDemo.app"
+cp -R "dist/Pass for macOS.app" "$APP"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier io.github.mdellavo.pass-macos.demo" "$APP/Contents/Info.plist"
 codesign --force --sign - "$APP" 2>/dev/null
-defaults delete io.github.mdellavo.macpass.demo 2>/dev/null || true
+defaults delete io.github.mdellavo.pass-macos.demo 2>/dev/null || true
 
-GNUPGHOME="$WORK/gnupg" PASSWORD_STORE_DIR="$WORK/store" MACPASS_DEMO_OUTPUT="$OUT" \
-  "$APP/Contents/MacOS/MacPass"
-defaults delete io.github.mdellavo.macpass.demo 2>/dev/null || true
+GNUPGHOME="$WORK/gnupg" PASSWORD_STORE_DIR="$WORK/store" PASS_MACOS_DEMO_OUTPUT="$OUT" \
+  "$APP/Contents/MacOS/PassForMacOS"
+defaults delete io.github.mdellavo.pass-macos.demo 2>/dev/null || true
 ls -lh "$OUT"

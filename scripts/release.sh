@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds, signs with Developer ID, notarizes and staples MacPass, then writes
-# dist/MacPass-<version>.zip and a matching Homebrew cask at dist/macpass.rb.
+# Builds, signs with Developer ID, notarizes and staples Pass for macOS, then writes
+# dist/pass-macos-<version>.zip and a matching Homebrew cask at dist/pass-macos.rb.
 #
 # Usage: scripts/release.sh 1.0.0
 #
@@ -28,24 +28,24 @@ fi
 VERSION="$VERSION" BUILD_NUMBER="${BUILD_NUMBER:-$(git rev-list --count HEAD)}" UNIVERSAL=1 \
   SIGN_IDENTITY="$SIGN_IDENTITY" scripts/build-app.sh release
 # Re-sign with a secure timestamp (required for notarization).
-codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" dist/MacPass.app
-codesign --verify --strict --verbose=2 dist/MacPass.app
+codesign --force --timestamp --options runtime --sign "$SIGN_IDENTITY" "dist/Pass for macOS.app"
+codesign --verify --strict --verbose=2 "dist/Pass for macOS.app"
 
-ZIP="dist/MacPass-$VERSION.zip"
+ZIP="dist/pass-macos-$VERSION.zip"
 rm -f "$ZIP"
-ditto -c -k --keepParent dist/MacPass.app "$ZIP"
+ditto -c -k --keepParent "dist/Pass for macOS.app" "$ZIP"
 
 echo "Submitting to Apple's notary service…"
 xcrun notarytool submit "$ZIP" "${NOTARY_AUTH[@]}" --wait
-xcrun stapler staple dist/MacPass.app
-spctl --assess --type execute --verbose dist/MacPass.app
+xcrun stapler staple "dist/Pass for macOS.app"
+spctl --assess --type execute --verbose "dist/Pass for macOS.app"
 
 # Re-zip so the download carries the stapled ticket.
 rm -f "$ZIP"
-ditto -c -k --keepParent dist/MacPass.app "$ZIP"
+ditto -c -k --keepParent "dist/Pass for macOS.app" "$ZIP"
 SHA256="$(shasum -a 256 "$ZIP" | awk '{print $1}')"
 
-sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHA256@/$SHA256/g" packaging/macpass.rb.template > dist/macpass.rb
+sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHA256@/$SHA256/g" packaging/pass-macos.rb.template > dist/pass-macos.rb
 echo "Release: $ZIP"
 echo "SHA-256: $SHA256"
-echo "Cask:    dist/macpass.rb (copy to Casks/ in your tap)"
+echo "Cask:    dist/pass-macos.rb (copy to Casks/ in your tap)"

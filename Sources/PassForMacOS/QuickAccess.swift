@@ -107,14 +107,15 @@ struct QuickAccessView: View {
             }
             Spacer()
             if showsFooter {
-                Button("Open MacPass") { model.showMainWindow(); onDismiss() }
+                Button("Open Window") { model.showMainWindow(); onDismiss() }
                     .keyboardShortcut("o")
+                    .help("Open the Pass for macOS window (⌘O)")
                 Menu {
                     Button("Lock") { model.lock(.manual) }
                         .disabled(!model.hasDecryptedContent)
                     SettingsLink { Text("Settings…") }
                     Divider()
-                    Button("Quit MacPass") { NSApp.terminate(nil) }
+                    Button("Quit Pass for macOS") { NSApp.terminate(nil) }
                         .keyboardShortcut("q")
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -185,7 +186,7 @@ struct QuickAccessRow: View {
                 Button(action: onCopyPassword) { Image(systemName: "key.horizontal") }
                     .help("Copy password (↩)")
                 Button(action: onOpen) { Image(systemName: "arrow.up.forward.app") }
-                    .help("Open in MacPass (⌘↩)")
+                    .help("Open in Pass for macOS (⌘↩)")
             }
         }
         .buttonStyle(.borderless)

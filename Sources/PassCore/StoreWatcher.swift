@@ -8,7 +8,7 @@ public final class StoreWatcher: @unchecked Sendable {
     private let url: URL
     private let latency: TimeInterval
     private let onChange: @Sendable () -> Void
-    private let queue = DispatchQueue(label: "MacPass.StoreWatcher")
+    private let queue = DispatchQueue(label: "PassForMacOS.StoreWatcher")
     private var stream: FSEventStreamRef?
 
     public init(url: URL, latency: TimeInterval = 0.5, onChange: @escaping @Sendable () -> Void) {

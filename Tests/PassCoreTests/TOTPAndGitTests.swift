@@ -77,7 +77,7 @@ import Testing
 
     @Test(.enabled(if: ToolLocator.locate().git != nil))
     func readsRealRepository() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("macpass-git-\(UUID().uuidString)")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pass-macos-git-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root.appendingPathComponent("web"), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let config = PassConfiguration(storeURL: root, tools: ToolLocator.locate())

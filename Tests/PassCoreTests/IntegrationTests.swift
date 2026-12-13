@@ -62,7 +62,7 @@ struct TestSandbox {
         let sandbox = TestSandbox(root: root, config: config)
 
         try await sandbox.gpg(["--batch", "--pinentry-mode", "loopback", "--passphrase", "",
-                               "--quick-gen-key", "MacPass Test <test@macpass.invalid>", "default", "default", "never"])
+                               "--quick-gen-key", "Pass for macOS Test <test@pass-macos.invalid>", "default", "default", "never"])
         let listing = try await sandbox.gpg(["--list-secret-keys", "--with-colons"])
         let fingerprint = try #require(listing.stdoutText.split(separator: "\n")
             .first { $0.hasPrefix("fpr:") }?.split(separator: ":", omittingEmptySubsequences: false)[9])

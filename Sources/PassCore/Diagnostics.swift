@@ -11,7 +11,7 @@ public struct DiagnosticCheck: Identifiable, Sendable, Equatable {
     public let title: String
     public let status: Status
     public let detail: String
-    /// A shell command the user can copy to fix the problem. MacPass never runs it itself.
+    /// A shell command the user can copy to fix the problem. Pass for macOS never runs it itself.
     public let fixCommand: String?
 
     public init(id: String, title: String, status: Status, detail: String, fixCommand: String? = nil) {
@@ -47,7 +47,7 @@ public enum Diagnostics {
             checks.append(.init(id: "pass", title: "pass", status: .ok, detail: "pass \(version) at \(tilde(pass))"))
         } else {
             checks.append(.init(id: "pass", title: "pass", status: .warning,
-                                detail: "pass was not found. MacPass can still decrypt with gpg directly (Settings → Decrypt using).",
+                                detail: "pass was not found. Pass for macOS can still decrypt with gpg directly (Settings → Decrypt using).",
                                 fixCommand: "brew install pass"))
         }
 
@@ -92,7 +92,7 @@ public enum Diagnostics {
 
         guard let program = parsePinentryProgram(conf) else {
             return .init(id: "pinentry", title: "Passphrase prompt", status: .warning,
-                         detail: "gpg-agent.conf does not set pinentry-program. The default pinentry may only work in a terminal, so passphrase prompts can fail from MacPass. Install pinentry-mac (brew install pinentry-mac), then:",
+                         detail: "gpg-agent.conf does not set pinentry-program. The default pinentry may only work in a terminal, so passphrase prompts can fail from Pass for macOS. Install pinentry-mac (brew install pinentry-mac), then:",
                          fixCommand: fix)
         }
         guard FileManager.default.isExecutableFile(atPath: program) else {
