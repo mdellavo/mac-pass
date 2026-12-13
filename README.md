@@ -19,6 +19,9 @@ the command line keeps working alongside the app.
   and cleared after 45 s.
 - Lock (⌘L) clears decrypted contents. It also happens automatically when the screen locks, the Mac
   sleeps, or after a period of inactivity. Locking can optionally make gpg-agent forget cached passphrases.
+- Menu bar panel and a global **Quick Access** shortcut (⇧⌘Space by default) that opens a search panel
+  over any app: ↩ copies the password, ⌥↩ the username, ⌘↩ opens the entry in MacPass
+- Can run from the menu bar only (no Dock icon), keeps running when the window is closed, and can open at login
 - Security settings: clipboard timeout, auto-hide for revealed secrets, hidden notes, lock triggers
 - Fuzzy name search with matched characters in bold (`gh` finds `web/github`, `gc` finds `GoogleCloud`)
 - Opt-in search inside entries: usernames, URLs, other plain fields and notes. Never passwords or secret fields.
@@ -27,7 +30,7 @@ the command line keeps working alongside the app.
 - Setup check for gpg, pass, pinentry, secret keys and the store, with commands to fix problems
 - Decrypts with `pass show`, or with `gpg` directly
 
-Planned: a menu bar panel and global hotkey, TOTP codes,
+Planned: TOTP codes,
 Auto-Type and more. See [AGENTS.md](AGENTS.md#roadmap).
 
 ## Requirements

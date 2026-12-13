@@ -53,6 +53,8 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - **Content search never looks at the password line, sensitive fields or OTP secrets**
   (`ContentSearch.matches`). Otherwise a search could reveal which entries share a password.
   Its results hold decrypted snippets, so they are cleared on lock and on every query change.
+- **Quick Access copies without displaying** (`AppModel.quickCopy`): it decrypts, copies one value
+  through `copy`, and keeps nothing.
 - **Leave ⌘C alone** so it still copies selected text. Entry shortcuts use ⇧⌘C and ⌥⌘C.
 
 ## Conventions
@@ -70,7 +72,7 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - M0 (scaffold, setup checks) and M1 (tree, decrypt, detail and raw view): done.
 - M2 (SecureClipboard, Entry menu shortcuts, lock on demand, screen lock, sleep or idle, Security settings): done.
 - M3 (`FuzzyMatcher` / `StoreSearch`, opt-in `ContentSearch`, FSEvents `StoreWatcher`): done.
-- M4: menu bar panel, dock toggle, launch at login, global Quick Access hotkey.
+- M4 (`MenuBarExtra`, `QuickAccessPanelController` and Carbon `GlobalHotKey`, Dock toggle, `SMAppService` login item): done.
 - M5: TOTP, Large Type and QR code, favorites and recents, metadata and git status, Developer ID signing,
   notarization, Homebrew cask.
 - v1.x: Auto-Type, entry history from git, field search syntax, expiry dates and tags, attachments, Touch ID.

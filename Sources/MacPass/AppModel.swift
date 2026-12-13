@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import PassCore
@@ -21,6 +22,10 @@ enum SettingsKey {
     static let lockOnScreenLock = "lockOnScreenLock"
     static let idleLockMinutes = "idleLockMinutes"
     static let clearAgentOnLock = "clearAgentOnLock"
+    // App
+    static let showInMenuBar = "showInMenuBar"
+    static let showInDock = "showInDock"
+    static let quickAccessHotKey = "quickAccessHotKey"
 
     /// Defaults for settings read through UserDefaults. `@AppStorage` declarations repeat them.
     static var defaults: [String: Any] { [
@@ -31,6 +36,9 @@ enum SettingsKey {
         lockOnScreenLock: true,
         idleLockMinutes: 5,
         clearAgentOnLock: false,
+        showInMenuBar: true,
+        showInDock: true,
+        quickAccessHotKey: HotKeyPreset.shiftCommandSpace.rawValue,
     ] }
 }
 
@@ -95,7 +103,9 @@ final class AppModel {
     /// Holds snippets of decrypted (non-secret) text, so it is cleared on lock and on every query change.
     private(set) var contentSearch: ContentSearchState = .idle
 
-    var selection: StoreNode.ID?
+    var selection: StoreNode.ID? {
+        didSet { if selection != oldValue { selectionChanged() } }
+    }
     var searchText = "" {
         didSet { if searchText != oldValue { cancelContentSearch() } }
     }
@@ -114,6 +124,14 @@ final class AppModel {
     @ObservationIgnored private var autoLock: AutoLockMonitor?
     @ObservationIgnored private var watcher: StoreWatcher?
     @ObservationIgnored private var contentSearchTask: Task<Void, Never>?
+    @ObservationIgnored private var quickAccessPanel: QuickAccessPanelController?
+    @ObservationIgnored private var hotKey: GlobalHotKey?
+    /// Opens the main window. Captured from SwiftUI's `openWindow` when the window first appears.
+    @ObservationIgnored var openMainWindow: (() -> Void)?
+    /// True while Quick Access is decrypting, so its panel stays open during a pinentry prompt.
+    private(set) var quickAccessBusy = false
+    /// Whether the Quick Access shortcut could be registered.
+    private(set) var hotKeyRegistered = true
 
     init() {
         UserDefaults.standard.register(defaults: SettingsKey.defaults)
@@ -147,6 +165,9 @@ final class AppModel {
         guard !didBootstrap else { return }
         didBootstrap = true
         autoLock = AutoLockMonitor(model: self)
+        quickAccessPanel = QuickAccessPanelController(model: self)
+        hotKey = GlobalHotKey { [weak self] in self?.quickAccessPanel?.toggle() }
+        applyAppBehavior()
         watchStore()
         await reloadStore()
         await runDiagnostics()
@@ -257,6 +278,62 @@ final class AppModel {
         switch backend {
         case .pass where configuration.tools.pass != nil: PassCLIDecryptor(configuration: configuration)
         default: GPGDecryptor(configuration: configuration)
+        }
+    }
+
+    // MARK: App behaviour (M4)
+
+    /// Applies Dock visibility and the Quick Access shortcut from settings.
+    func applyAppBehavior() {
+        AppBehavior.applyDockVisibility()
+        let preset = HotKeyPreset(rawValue: UserDefaults.standard.string(forKey: SettingsKey.quickAccessHotKey) ?? "") ?? .off
+        hotKeyRegistered = hotKey?.register(preset) ?? false
+    }
+
+    func showMainWindow() {
+        openMainWindow?()
+        NSApp.activate()
+    }
+
+    func showQuickAccess() { quickAccessPanel?.show() }
+
+    /// Selects an entry in the main window and brings it forward.
+    func open(_ id: StoreNode.ID) {
+        searchText = ""
+        selection = id
+        showMainWindow()
+    }
+
+    /// Entries offered before anything is typed in Quick Access.
+    var quickAccessSuggestions: [StoreNode] { [] }
+
+    enum QuickCopyField { case password, username }
+
+    enum QuickCopyError: LocalizedError {
+        case binary, noUsername
+        var errorDescription: String? {
+            switch self {
+            case .binary: "This entry isn’t text."
+            case .noUsername: "This entry has no username field."
+            }
+        }
+    }
+
+    /// Decrypts an entry just long enough to copy one value, without showing it anywhere.
+    /// Returns the label of what was copied.
+    func quickCopy(_ node: StoreNode, _ field: QuickCopyField) async throws -> String {
+        quickAccessBusy = true
+        defer { quickAccessBusy = false }
+        let data = try await makeDecryptor().decrypt(entry: node.path)
+        guard case .text(let entry) = EntryParser.parse(data) else { throw QuickCopyError.binary }
+        switch field {
+        case .password:
+            copy(entry.password, label: "Password")
+            return "Password"
+        case .username:
+            guard let username = entry.username else { throw QuickCopyError.noUsername }
+            copy(username.value, label: username.key.capitalized)
+            return username.key.capitalized
         }
     }
 

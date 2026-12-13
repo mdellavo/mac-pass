@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         @Bindable var model = model
@@ -36,6 +37,10 @@ struct ContentView: View {
         .sheet(isPresented: $model.showDiagnostics) {
             DiagnosticsView()
         }
+        .onAppear {
+            // Lets the menu bar panel and Quick Access reopen this window after it is closed.
+            model.openMainWindow = { [openWindow] in openWindow(id: "main") }
+        }
     }
 }
 
@@ -64,7 +69,6 @@ struct SidebarView: View {
             }
         }
         .searchable(text: $model.searchText, placement: .sidebar, prompt: "Search")
-        .onChange(of: model.selection) { model.selectionChanged() }
         .safeAreaInset(edge: .bottom) {
             if let snapshot = model.snapshot {
                 Text("\(snapshot.entries.count) entries")

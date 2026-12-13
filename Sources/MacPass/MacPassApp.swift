@@ -5,13 +5,17 @@ import SwiftUI
 struct MacPassApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = AppModel()
+    @AppStorage(SettingsKey.showInMenuBar) private var showInMenuBar = true
 
     var body: some Scene {
         Window("MacPass", id: "main") {
             ContentView()
                 .environment(model)
                 .frame(minWidth: 720, minHeight: 440)
-                .task { await model.bootstrap() }
+                .task {
+                    appDelegate.model = model
+                    await model.bootstrap()
+                }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
                     model.concealAll()
                 }
@@ -19,6 +23,9 @@ struct MacPassApp: App {
         .commands {
             CommandGroup(after: .appInfo) {
                 Button("Check Setup…") { model.showDiagnostics = true }
+            }
+            CommandGroup(after: .windowArrangement) {
+                Button("Quick Access") { model.showQuickAccess() }
             }
             CommandGroup(before: .sidebar) {
                 Toggle("Show Raw Contents", isOn: $model.showRawContents)
@@ -54,6 +61,12 @@ struct MacPassApp: App {
             }
         }
 
+        MenuBarExtra("MacPass", systemImage: "key.fill", isInserted: $showInMenuBar) {
+            MenuBarContent()
+                .environment(model)
+        }
+        .menuBarExtraStyle(.window)
+
         Settings {
             SettingsView()
                 .environment(model)
@@ -62,12 +75,23 @@ struct MacPassApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var model: AppModel?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Needed when the binary runs outside an .app bundle (swift run).
-        NSApp.setActivationPolicy(.regular)
+        UserDefaults.standard.register(defaults: SettingsKey.defaults)
+        // Also needed when the binary runs outside an .app bundle (swift run).
+        NSApp.setActivationPolicy(UserDefaults.standard.bool(forKey: SettingsKey.showInDock) ? .regular : .accessory)
         NSApp.activate()
     }
 
-    // Menu bar mode (M4) will change this.
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// With the menu bar item on, closing the window keeps MacPass running there.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        !UserDefaults.standard.bool(forKey: SettingsKey.showInMenuBar)
+    }
+
+    /// Clicking the Dock icon with no windows open reopens the main window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { model?.showMainWindow() }
+        return true
+    }
 }

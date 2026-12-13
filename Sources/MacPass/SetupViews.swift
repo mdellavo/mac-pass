@@ -121,12 +121,52 @@ struct SecuritySettingsView: View {
 
 struct GeneralSettingsView: View {
     @Environment(AppModel.self) private var model
+    @AppStorage(SettingsKey.showInMenuBar) private var showInMenuBar = true
+    @AppStorage(SettingsKey.showInDock) private var showInDock = true
+    @AppStorage(SettingsKey.quickAccessHotKey) private var hotKey = HotKeyPreset.shiftCommandSpace.rawValue
+    @State private var opensAtLogin = AppBehavior.opensAtLogin
+    @State private var loginError: String?
     @AppStorage(SettingsKey.storePath) private var storePath = ""
     @AppStorage(SettingsKey.toolDirectory) private var toolDirectory = ""
     @AppStorage(SettingsKey.backend) private var backend = DecryptBackend.pass.rawValue
 
     var body: some View {
         Form {
+            Section {
+                Toggle("Show in menu bar", isOn: $showInMenuBar)
+                    .onChange(of: showInMenuBar) { if !showInMenuBar { showInDock = true } }
+                Toggle("Show in Dock", isOn: $showInDock)
+                    .onChange(of: showInDock) {
+                        if !showInDock { showInMenuBar = true }
+                        model.applyAppBehavior()
+                    }
+                Toggle("Open at login", isOn: Binding(
+                    get: { opensAtLogin },
+                    set: { enabled in
+                        do {
+                            try AppBehavior.setOpensAtLogin(enabled)
+                            loginError = nil
+                        } catch {
+                            loginError = error.localizedDescription
+                        }
+                        opensAtLogin = AppBehavior.opensAtLogin
+                    }))
+                if let loginError {
+                    Text(loginError).font(.caption).foregroundStyle(.red)
+                }
+                Picker("Quick Access shortcut", selection: $hotKey) {
+                    ForEach(HotKeyPreset.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                .onChange(of: hotKey) { model.applyAppBehavior() }
+                if !model.hotKeyRegistered {
+                    Text("That shortcut is already used by another app. Choose a different one.")
+                        .font(.caption).foregroundStyle(.red)
+                }
+            } header: {
+                Text("App")
+            } footer: {
+                Text("Quick Access opens a search panel over any app: ↩ copies the password, ⌥↩ the username. At least one of the menu bar and the Dock stays on.")
+            }
             Section("Password Store") {
                 HStack {
                     TextField("Location", text: $storePath,
