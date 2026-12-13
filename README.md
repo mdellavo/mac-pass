@@ -53,3 +53,7 @@ You can also open `Package.swift` in Xcode.
 ## Distribution
 
 Planned as a signed and notarized Homebrew cask.
+
+## License
+
+MacPass is free software, licensed under the [GNU General Public License v3.0](LICENSE).
