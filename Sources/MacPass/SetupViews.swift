@@ -61,12 +61,17 @@ struct StatusIcon: View {
 }
 
 struct SettingsView: View {
+    /// Remembers the last tab between openings.
+    @AppStorage("settingsTab") private var tab = "general"
+
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             GeneralSettingsView()
                 .tabItem { Label("General", systemImage: "gearshape") }
+                .tag("general")
             SecuritySettingsView()
                 .tabItem { Label("Security", systemImage: "lock") }
+                .tag("security")
         }
         .frame(width: 540)
     }

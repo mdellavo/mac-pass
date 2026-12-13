@@ -1,0 +1,269 @@
+#if DEBUG
+import AppKit
+import ImageIO
+import PassCore
+import UniformTypeIdentifiers
+
+/// Debug builds only: drives the UI through a scripted tour and saves window images and
+/// animated GIFs for the README and website. Run it with `scripts/capture-screenshots.sh`,
+/// which points MacPass at a demo store made by `scripts/make-demo-store.sh`.
+///
+/// Windows are drawn with `cacheDisplay`, so no Screen Recording permission is needed.
+/// It never writes to the clipboard.
+@MainActor
+final class DemoDirector {
+    private let model: AppModel
+    private let output: URL
+    private weak var window: NSWindow?
+
+    init?(model: AppModel) {
+        guard let path = ProcessInfo.processInfo.environment["MACPASS_DEMO_OUTPUT"], !path.isEmpty else { return nil }
+        self.model = model
+        output = URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    func run() async {
+        try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        await waitUntil { self.model.snapshot != nil && self.mainWindow != nil }
+        guard let window = mainWindow else { return finish("no main window") }
+        window.setContentSize(NSSize(width: 1080, height: 720))
+        window.center()
+        self.window = window
+        bringForward()
+
+        for path in ["Work/github", "Email/fastmail", "Finance/acme-bank"] where !model.isFavorite(path) {
+            model.toggleFavorite(path)
+        }
+        for folder in ["Work/", "Email/"] { model.setExpanded(folder, true) }
+        await pause(0.8)
+
+        // Entry with fields, one-time code and details.
+        await open("Work/github")
+        save(window, "main")
+        model.reveal(RevealKey.password)
+        await pause(0.4)
+        save(window, "revealed")
+        model.concealAll()
+        model.showRawContents = true
+        await pause(0.5)
+        save(window, "raw")
+        model.showRawContents = false
+        model.demoShowCopyNotice("Password")
+        await pause(0.6)
+        save(window, "copied")
+        model.demoHideCopyNotice()
+
+        // Large Type and QR code.
+        model.present("gH7!qLm2-vXr9#Tz", label: "Password", mode: .largeType)
+        await pause(0.8)
+        if let sheet = window.attachedSheet { save(sheet, "large-type") }
+        model.presentedSecret?.mode = .qrCode
+        await pause(0.5)
+        if let sheet = window.attachedSheet { save(sheet, "qr-code") }
+        model.presentedSecret = nil
+        await pause(0.6)
+
+        // Fuzzy search, typed one character at a time.
+        var frames: [Frame] = []
+        frames.append(Frame(image: capture(window), delay: 1.0))
+        for text in ["g", "gi", "git"] {
+            model.searchText = text
+            await pause(0.35)
+            frames.append(Frame(image: capture(window), delay: 0.45))
+        }
+        frames[frames.count - 1].delay = 1.2
+        model.selection = "Work/gitlab"
+        await waitForEntry()
+        frames.append(Frame(image: capture(window), delay: 2.0))
+        save(window, "search")
+        writeGIF(frames, "search")
+        model.searchText = ""
+
+        // Folder view and git status.
+        model.selection = "Work/"
+        await pause(0.5)
+        save(window, "folder")
+
+        // Setup check.
+        model.showDiagnostics = true
+        await pause(1.2)
+        if let sheet = window.attachedSheet { save(sheet, "setup-check") }
+        model.showDiagnostics = false
+        await pause(0.6)
+
+        // Lock.
+        await open("Finance/acme-bank")
+        model.lock(.manual)
+        await pause(0.5)
+        save(window, "locked")
+        model.selection = nil
+
+        // Quick Access panel.
+        model.showQuickAccess()
+        await pause(0.8)
+        if let panel = NSApp.windows.first(where: { $0 is NSPanel && $0.isVisible && $0.className.contains("Keyable") }) {
+            writeGIF(await typeFrames(in: panel, query: "aws"), "quick-access")
+            save(panel, "quick-access")
+            panel.orderOut(nil)
+        }
+        model.demoQuickQuery = nil
+
+        // Menu bar panel: press the status item and capture the window it opens.
+        var menuBarPanel: NSWindow?
+        for _ in 0..<3 where menuBarPanel == nil {
+            let before = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
+            statusItemButton()?.performClick(nil)
+            await pause(1.2)
+            menuBarPanel = NSApp.windows.first {
+                $0.isVisible && !before.contains(ObjectIdentifier($0)) && $0.frame.width > 200
+            }
+        }
+        if let panel = menuBarPanel {
+            save(panel, "menu-bar")
+            writeGIF(await typeFrames(in: panel, query: "bank"), "menu-bar")
+            panel.orderOut(nil)
+        } else {
+            print("menu bar panel not found; windows:", NSApp.windows.map { "\($0.className) \($0.isVisible) \($0.frame)" })
+        }
+
+        // Settings.
+        UserDefaults.standard.set("security", forKey: "settingsTab")
+        model.openSettingsWindow?()
+        await pause(1.2)
+        if let settings = NSApp.windows.first(where: {
+            $0.isVisible && $0 !== window && !($0 is NSPanel) && $0.styleMask.contains(.titled) && $0.frame.width > 300
+        }) {
+            save(settings, "settings")
+            settings.close()
+        }
+
+        finish("done")
+    }
+
+    // MARK: Steps
+
+    private func open(_ path: String) async {
+        model.reveal(inTree: path)
+        model.selection = path
+        await waitForEntry()
+        await pause(0.8)
+    }
+
+    private func waitForEntry() async {
+        await waitUntil {
+            if case .loaded = self.model.detail { return true }
+            if case .failed = self.model.detail { return true }
+            return false
+        }
+    }
+
+    private func typeFrames(in window: NSWindow, query: String) async -> [Frame] {
+        var frames = [Frame(image: capture(window), delay: 1.0)]
+        var typed = ""
+        for character in query {
+            typed.append(character)
+            model.demoQuickQuery = typed
+            await pause(0.3)
+            frames.append(Frame(image: capture(window), delay: 0.4))
+        }
+        frames[frames.count - 1].delay = 2.0
+        return frames
+    }
+
+    private var mainWindow: NSWindow? {
+        NSApp.windows
+            .filter { $0.isVisible && !($0 is NSPanel) && $0.contentView != nil }
+            .max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+    }
+
+    private func statusItemButton() -> NSButton? {
+        for window in NSApp.windows where window.className.contains("StatusBar") {
+            if let button = findButton(in: window.contentView) { return button }
+        }
+        return nil
+    }
+
+    private func findButton(in view: NSView?) -> NSButton? {
+        guard let view else { return nil }
+        if let button = view as? NSButton { return button }
+        for subview in view.subviews { if let found = findButton(in: subview) { return found } }
+        return nil
+    }
+
+    // MARK: Capture
+
+    struct Frame {
+        let image: CGImage?
+        var delay: Double
+    }
+
+    /// Draws the whole window (title bar and toolbar included) at the display's scale.
+    private func capture(_ window: NSWindow) -> CGImage? {
+        guard let view = window.contentView?.superview ?? window.contentView else { return nil }
+        view.layoutSubtreeIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep.cgImage
+    }
+
+    /// Windows draw dimmed when the app is not active, so stay in front while capturing.
+    private func bringForward() {
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func save(_ window: NSWindow, _ name: String) {
+        if !NSApp.isActive { bringForward() }
+        guard let image = capture(window) else { return }
+        let url = output.appendingPathComponent(name + ".png")
+        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(destination, image, nil)
+        CGImageDestinationFinalize(destination)
+    }
+
+    /// Writes an animated GIF at half the capture scale (1x on Retina) to keep files small.
+    private func writeGIF(_ frames: [Frame], _ name: String) {
+        let images = frames.compactMap { frame in frame.image.map { (downscaled($0, by: 0.5), frame.delay) } }
+        guard !images.isEmpty else { return }
+        let url = output.appendingPathComponent(name + ".gif")
+        guard let destination = CGImageDestinationCreateWithURL(
+            url as CFURL, UTType.gif.identifier as CFString, images.count, nil) else { return }
+        CGImageDestinationSetProperties(destination, [
+            kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0],
+        ] as CFDictionary)
+        for (image, delay) in images {
+            guard let image else { continue }
+            CGImageDestinationAddImage(destination, image, [
+                kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: delay],
+            ] as CFDictionary)
+        }
+        CGImageDestinationFinalize(destination)
+    }
+
+    private func downscaled(_ image: CGImage, by factor: CGFloat) -> CGImage? {
+        let width = Int(CGFloat(image.width) * factor), height = Int(CGFloat(image.height) * factor)
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
+    }
+
+    // MARK: Helpers
+
+    private func pause(_ seconds: Double) async {
+        try? await Task.sleep(for: .seconds(seconds))
+    }
+
+    private func waitUntil(timeout: Double = 15, _ condition: @MainActor () -> Bool) async {
+        let deadline = Date.now.addingTimeInterval(timeout)
+        while !condition(), Date.now < deadline { await pause(0.1) }
+    }
+
+    private func finish(_ message: String) {
+        print("MacPass demo capture: \(message) → \(output.path)")
+        NSApp.terminate(nil)
+    }
+}
+#endif

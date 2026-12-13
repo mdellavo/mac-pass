@@ -173,12 +173,12 @@ struct FieldRow: View {
     let field: PassEntry.Field
 
     var body: some View {
-        LabeledContent(field.key.capitalized) {
+        LabeledContent(field.displayName) {
             switch field.kind {
             case .otp:
                 OneTimeCodeRow(field: field)
             case _ where field.isSensitive:
-                SecretValue(value: field.value, revealKey: RevealKey.field(field.id), copyLabel: field.key.capitalized)
+                SecretValue(value: field.value, revealKey: RevealKey.field(field.id), copyLabel: field.displayName)
             case .url:
                 HStack(spacing: 8) {
                     if let url = Self.webURL(field.value) {
@@ -186,12 +186,12 @@ struct FieldRow: View {
                     } else {
                         Text(field.value).textSelection(.enabled)
                     }
-                    CopyButton(value: field.value, label: field.key.capitalized)
+                    CopyButton(value: field.value, label: field.displayName)
                 }
             default:
                 HStack(spacing: 8) {
                     Text(field.value).textSelection(.enabled)
-                    CopyButton(value: field.value, label: field.key.capitalized)
+                    CopyButton(value: field.value, label: field.displayName)
                 }
             }
         }
@@ -343,10 +343,11 @@ struct FolderView: View {
                     Text("No .gpg-id found").foregroundStyle(.secondary)
                 }
             } header: {
-                Text("Encrypted For")
+                Text("Encrypted for")
             } footer: {
                 if let recipients {
-                    Text("From \(recipients.folderPath.isEmpty ? "the store root" : recipients.folderPath)/.gpg-id")
+                    Text(recipients.folderPath.isEmpty ? "From .gpg-id at the top of the store"
+                         : "From \(recipients.folderPath)/.gpg-id")
                 }
             }
         }

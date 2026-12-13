@@ -33,7 +33,7 @@ public enum Diagnostics {
         if let gpg = configuration.tools.gpg {
             let result = try? await ProcessRunner.run(gpg, arguments: ["--version"], environment: env)
             let version = result?.stdoutText.split(whereSeparator: \.isNewline).first.map(String.init) ?? "unknown version"
-            checks.append(.init(id: "gpg", title: "GnuPG", status: .ok, detail: "\(version) at \(gpg.path)"))
+            checks.append(.init(id: "gpg", title: "GnuPG", status: .ok, detail: "\(version) at \(tilde(gpg))"))
         } else {
             checks.append(.init(id: "gpg", title: "GnuPG", status: .error,
                                 detail: "gpg was not found in \(configuration.tools.searchDirectories.joined(separator: ", ")).",
@@ -44,7 +44,7 @@ public enum Diagnostics {
         if let pass = configuration.tools.pass {
             let result = try? await ProcessRunner.run(pass, arguments: ["version"], environment: env)
             let version = result.flatMap { parsePassVersion($0.stdoutText) } ?? "unknown version"
-            checks.append(.init(id: "pass", title: "pass", status: .ok, detail: "pass \(version) at \(pass.path)"))
+            checks.append(.init(id: "pass", title: "pass", status: .ok, detail: "pass \(version) at \(tilde(pass))"))
         } else {
             checks.append(.init(id: "pass", title: "pass", status: .warning,
                                 detail: "pass was not found. MacPass can still decrypt with gpg directly (Settings → Decrypt using).",
@@ -70,15 +70,15 @@ public enum Diagnostics {
         if FileManager.default.fileExists(atPath: store.path, isDirectory: &isDirectory), isDirectory.boolValue {
             if let ids = StorePaths.recipients(forFolder: "", in: store) {
                 checks.append(.init(id: "store", title: "Password store", status: .ok,
-                                    detail: "\(store.path), encrypted for \(ids.recipients.joined(separator: ", "))."))
+                                    detail: "\(tilde(store)), encrypted for \(ids.recipients.joined(separator: ", "))."))
             } else {
                 checks.append(.init(id: "store", title: "Password store", status: .warning,
-                                    detail: "\(store.path) has no .gpg-id, so it was not set up with pass init.",
+                                    detail: "\(tilde(store)) has no .gpg-id, so it was not set up with pass init.",
                                     fixCommand: "pass init <your-gpg-key-id>"))
             }
         } else {
             checks.append(.init(id: "store", title: "Password store", status: .error,
-                                detail: "No folder at \(store.path). Choose your store in Settings.",
+                                detail: "No folder at \(tilde(store)). Choose your store in Settings.",
                                 fixCommand: "pass init <your-gpg-key-id>"))
         }
 
@@ -100,12 +100,16 @@ public enum Diagnostics {
                          detail: "pinentry-program points to \(program), which does not exist.", fixCommand: fix)
         }
         if program.contains("pinentry-mac") {
-            return .init(id: "pinentry", title: "Passphrase prompt", status: .ok, detail: "Using \(program).")
+            return .init(id: "pinentry", title: "Passphrase prompt", status: .ok, detail: "Using \(tilde(program)).")
         }
         return .init(id: "pinentry", title: "Passphrase prompt", status: .warning,
-                     detail: "Using \(program). If it is not graphical, passphrase prompts will fail. pinentry-mac is recommended.",
+                     detail: "Using \(tilde(program)). If it is not graphical, passphrase prompts will fail. pinentry-mac is recommended.",
                      fixCommand: fix)
     }
+
+    /// Paths under the home folder as `~/…`.
+    static func tilde(_ url: URL) -> String { tilde(url.path) }
+    static func tilde(_ path: String) -> String { (path as NSString).abbreviatingWithTildeInPath }
 
     /// The last `pinentry-program` line wins, as in gpg-agent.
     static func parsePinentryProgram(_ conf: String) -> String? {

@@ -35,6 +35,15 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - `Tests/PassCoreTests`: unit tests, plus `IntegrationTests` that create a throwaway
   `GNUPGHOME` and store under `/tmp/mpt.*` and delete them afterwards.
 
+## Screenshots and website
+
+- `docs/` is the GitHub Pages site (`docs/index.html`, served from `main` /docs) and holds the README images.
+- `scripts/capture-screenshots.sh` regenerates `docs/images`. It builds a demo store with fake entries
+  (`scripts/make-demo-store.sh`), then runs a debug build under a separate bundle id with
+  `MACPASS_DEMO_OUTPUT` set. `DemoDirector` (`Sources/MacPass/DemoCapture.swift`, `#if DEBUG` only)
+  scripts the UI and draws each window with `cacheDisplay`, so no Screen Recording permission is needed.
+  Re-run it after UI changes. Never point it at a real store.
+
 ## Security rules (do not break these)
 
 - **Never pass secrets as process arguments.** Use stdin and stdout pipes (`ProcessRunner`).

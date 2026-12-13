@@ -135,6 +135,10 @@ final class AppModel {
     private(set) var entryMetadata: EntryMetadata?
     private(set) var gitStatus: GitInfo.Status?
     var presentedSecret: PresentedSecret?
+    /// Folder ids expanded in the sidebar tree.
+    private(set) var expandedFolders: Set<String> = []
+    /// Lets the demo capture (debug builds) type into Quick Access.
+    var demoQuickQuery: String?
     /// A one-off error from an action that has no screen of its own (e.g. a context-menu copy).
     var actionError: String?
 
@@ -163,6 +167,8 @@ final class AppModel {
     @ObservationIgnored private var hotKey: GlobalHotKey?
     /// Opens the main window. Captured from SwiftUI's `openWindow` when the window first appears.
     @ObservationIgnored var openMainWindow: (() -> Void)?
+    /// Opens the Settings window. Captured from SwiftUI's `openSettings`.
+    @ObservationIgnored var openSettingsWindow: (() -> Void)?
     /// True while Quick Access is decrypting, so its panel stays open during a pinentry prompt.
     private(set) var quickAccessBusy = false
     /// Whether the Quick Access shortcut could be registered.
@@ -207,6 +213,9 @@ final class AppModel {
         await reloadStore()
         await runDiagnostics()
         if hasSetupErrors { showDiagnostics = true }
+        #if DEBUG
+        if let demo = DemoDirector(model: self) { Task { await demo.run() } }
+        #endif
     }
 
     /// Re-reads settings from UserDefaults, then rescans and rechecks.
@@ -350,9 +359,32 @@ final class AppModel {
     /// Selects an entry in the main window and brings it forward.
     func open(_ id: StoreNode.ID) {
         searchText = ""
+        reveal(inTree: id)
         selection = id
         showMainWindow()
     }
+
+    func setExpanded(_ folderID: String, _ expanded: Bool) {
+        if expanded { expandedFolders.insert(folderID) } else { expandedFolders.remove(folderID) }
+    }
+
+    /// Expands every folder above a node so it is visible in the tree.
+    func reveal(inTree id: StoreNode.ID) {
+        var path = id.hasSuffix("/") ? String(id.dropLast()) : id
+        while let slash = path.lastIndex(of: "/") {
+            path = String(path[..<slash])
+            expandedFolders.insert(path + "/")
+        }
+    }
+
+    #if DEBUG
+    /// Shows the copy banner without touching the clipboard (demo capture only).
+    func demoShowCopyNotice(_ label: String) {
+        clipboardNotice = ClipboardNotice(label: label, clearsAt: .now.addingTimeInterval(45))
+    }
+
+    func demoHideCopyNotice() { clipboardNotice = nil }
+    #endif
 
     /// Entries offered before anything is typed in Quick Access.
     var quickAccessSuggestions: [StoreNode] {
@@ -387,9 +419,9 @@ final class AppModel {
             return "Password"
         case .username:
             guard let username = entry.username else { throw QuickCopyError.noUsername }
-            copy(username.value, label: username.key.capitalized)
+            copy(username.value, label: username.displayName)
             noteUsed(node.path)
-            return username.key.capitalized
+            return username.displayName
         case .oneTimeCode:
             guard let otp = entry.otp else { throw QuickCopyError.noOneTimeCode }
             copy(try TOTP(otp.value).code(), label: "One-time code")
@@ -494,7 +526,7 @@ final class AppModel {
 
     func copyUsername() {
         guard let field = currentEntry?.username else { return }
-        copy(field.value, label: field.key.capitalized)
+        copy(field.value, label: field.displayName)
     }
 
     func copyURL() {

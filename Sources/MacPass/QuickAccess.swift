@@ -82,6 +82,9 @@ struct QuickAccessView: View {
             highlighted = results.first?.id
         }
         .onChange(of: query) { highlighted = results.first?.id }
+        .onChange(of: model.demoQuickQuery) {
+            if let demo = model.demoQuickQuery { query = demo }
+        }
     }
 
     @ViewBuilder private var footer: some View {
@@ -97,8 +100,10 @@ struct QuickAccessView: View {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 Text(text).lineLimit(2)
             case nil:
-                Text("↩ password · ⌥↩ username · ⌃↩ code · ⌘↩ open")
+                Text(showsFooter ? "↩ copy password · ⌘↩ open" : "↩ password · ⌥↩ username · ⌃↩ code · ⌘↩ open")
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .help("↩ copies the password, ⌥↩ the username, ⌃↩ the one-time code; ⌘↩ opens the entry")
             }
             Spacer()
             if showsFooter {
@@ -227,7 +232,9 @@ final class QuickAccessPanelController: NSObject, NSWindowDelegate {
         panel.contentView = NSHostingView(rootView:
             QuickAccessView(onDismiss: { [weak self] in self?.close() })
                 .environment(model)
-                .frame(width: 560, height: 380))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()) // fill the panel, including under the hidden title bar
+        panel.setContentSize(NSSize(width: 560, height: 380))
 
         if let screen = NSScreen.main {
             let frame = screen.visibleFrame

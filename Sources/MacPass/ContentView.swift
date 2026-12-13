@@ -5,6 +5,7 @@ import SwiftUI
 struct ContentView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         @Bindable var model = model
@@ -50,6 +51,7 @@ struct ContentView: View {
         .onAppear {
             // Lets the menu bar panel and Quick Access reopen this window after it is closed.
             model.openMainWindow = { [openWindow] in openWindow(id: "main") }
+            model.openSettingsWindow = { [openSettings] in openSettings() }
         }
     }
 }
@@ -83,10 +85,7 @@ struct SidebarView: View {
                         }
                     }
                     Section("Store") {
-                        OutlineGroup(model.nodes, children: \.children) { node in
-                            NodeRow(node: node, showsFolder: false)
-                                .entryContextMenu(node)
-                        }
+                        ForEach(model.nodes) { TreeNodeView(node: $0) }
                     }
                 }
             }
@@ -138,6 +137,31 @@ struct EntryContextMenu: ViewModifier {
             Button("Show in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([model.fileURL(for: node)])
             }
+        }
+    }
+}
+
+/// One row of the store tree. Folders expand through `AppModel.expandedFolders`, so the
+/// model can reveal an entry (for example when Quick Access opens it).
+struct TreeNodeView: View {
+    @Environment(AppModel.self) private var model
+    let node: StoreNode
+
+    var body: some View {
+        if let children = node.children {
+            DisclosureGroup(isExpanded: Binding(
+                get: { model.expandedFolders.contains(node.id) },
+                set: { model.setExpanded(node.id, $0) })) {
+                ForEach(children) { TreeNodeView(node: $0) }
+            } label: {
+                NodeRow(node: node, showsFolder: false)
+                    .entryContextMenu(node)
+            }
+            .tag(node.id)
+        } else {
+            NodeRow(node: node, showsFolder: false)
+                .entryContextMenu(node)
+                .tag(node.id)
         }
     }
 }

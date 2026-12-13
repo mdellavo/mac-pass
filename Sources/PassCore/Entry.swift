@@ -15,6 +15,19 @@ public struct PassEntry: Sendable, Equatable {
 
         /// Masked until revealed.
         public var isSensitive: Bool { kind == .secret || kind == .otp }
+
+        /// The key as a label: sentence case with common acronyms in capitals,
+        /// e.g. `url` → "URL", `account id` → "Account ID", `otp` → "One-time code".
+        public var displayName: String {
+            if kind == .otp { return "One-time code" }
+            let acronyms: Set<String> = ["url", "uri", "id", "pin", "ssid", "api", "aws", "vpn", "ip", "ssh", "otp", "totp", "cvv", "cvc", "sso", "2fa", "mfa"]
+            let words = key.split(separator: " ", omittingEmptySubsequences: true).enumerated().map { index, word -> String in
+                let lower = word.lowercased()
+                if acronyms.contains(lower) { return lower.uppercased() }
+                return index == 0 ? lower.prefix(1).uppercased() + lower.dropFirst() : String(word)
+            }
+            return words.joined(separator: " ")
+        }
     }
 
     public let password: String

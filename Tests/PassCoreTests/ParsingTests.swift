@@ -33,6 +33,11 @@ import Testing
         #expect(entry.notes == "https://example.com/help is a note\nfree text note")
     }
 
+    @Test func fieldDisplayNames() {
+        let entry = EntryParser.parse(text: "pw\nurl: a\naccount id: 1\nsecurity answer: b\nSSID: c\nusername: d\notpauth://totp/x?secret=JBSW\n")
+        #expect(entry.fields.map(\.displayName) == ["URL", "Account ID", "Security answer", "SSID", "Username", "One-time code"])
+    }
+
     @Test func crlfLineEndings() {
         let entry = EntryParser.parse(text: "pw\r\nlogin: a\r\n")
         #expect(entry.password == "pw")

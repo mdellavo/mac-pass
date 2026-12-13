@@ -113,8 +113,7 @@ struct LargeTypeText: View {
 
     var body: some View {
         let characters = Array(value)
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 4)], spacing: 10) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 4)], spacing: 10) {
                 ForEach(characters.indices, id: \.self) { index in
                     let character = characters[index]
                     VStack(spacing: 2) {
@@ -131,8 +130,7 @@ struct LargeTypeText: View {
                                 in: RoundedRectangle(cornerRadius: 6))
                 }
             }
-        }
-        .frame(maxHeight: 360)
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityLabel("Password in large type")
     }
 
