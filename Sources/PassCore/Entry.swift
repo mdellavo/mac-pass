@@ -1,0 +1,108 @@
+import Foundation
+
+/// A decrypted entry, read using the usual `pass` conventions:
+/// the first line is the password, `key: value` lines are fields,
+/// an `otpauth://` line is a one-time-code secret, and everything else is notes.
+public struct PassEntry: Sendable, Equatable {
+    public struct Field: Identifiable, Sendable, Equatable {
+        public enum Kind: Sendable, Equatable { case username, email, url, otp, secret, text }
+
+        /// Position among the entry's fields (keys can repeat, so they cannot be the id).
+        public let id: Int
+        public let key: String
+        public let value: String
+        public let kind: Kind
+
+        /// Masked until revealed.
+        public var isSensitive: Bool { kind == .secret || kind == .otp }
+    }
+
+    public let password: String
+    public let fields: [Field]
+    public let notes: String
+    /// The decrypted text exactly as stored.
+    public let raw: String
+    /// `raw` line by line, with the password line and sensitive field values replaced by dots.
+    public let maskedRaw: String
+
+    /// Fixed-length mask, so it does not reveal the secret's length.
+    public static let mask = String(repeating: "•", count: 10)
+
+    public var username: Field? { fields.first { $0.kind == .username } ?? fields.first { $0.kind == .email } }
+    public var url: Field? { fields.first { $0.kind == .url } }
+    public var otp: Field? { fields.first { $0.kind == .otp } }
+}
+
+public enum DecryptedContent: Sendable, Equatable {
+    case text(PassEntry)
+    /// Not UTF-8 text (`pass` can store any file). Bytes are not kept.
+    case binary(byteCount: Int)
+}
+
+public enum EntryParser {
+    public static func parse(_ data: Data) -> DecryptedContent {
+        guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {
+            return .binary(byteCount: data.count)
+        }
+        return .text(parse(text: text))
+    }
+
+    public static func parse(text: String) -> PassEntry {
+        // Swift treats "\r\n" as one Character, so split on any newline rather than "\n".
+        var lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
+        let password = lines.isEmpty ? "" : lines.removeFirst()
+
+        var fields: [PassEntry.Field] = []
+        var noteLines: [String] = []
+        var maskedLines: [String] = lines.isEmpty && password.isEmpty ? [] : [password.isEmpty ? "" : PassEntry.mask]
+
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.lowercased().hasPrefix("otpauth://") {
+                fields.append(.init(id: fields.count, key: "otp", value: trimmed, kind: .otp))
+                maskedLines.append("otpauth://" + PassEntry.mask)
+            } else if let (key, value) = splitField(line) {
+                let field = PassEntry.Field(id: fields.count, key: key, value: value, kind: kind(forKey: key, value: value))
+                fields.append(field)
+                if field.isSensitive, let colon = line.firstIndex(of: ":") {
+                    maskedLines.append(line[...colon] + " " + PassEntry.mask)
+                } else {
+                    maskedLines.append(line)
+                }
+            } else {
+                noteLines.append(line)
+                maskedLines.append(line)
+            }
+        }
+
+        while noteLines.first?.trimmingCharacters(in: .whitespaces).isEmpty == true { noteLines.removeFirst() }
+        while noteLines.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { noteLines.removeLast() }
+
+        return PassEntry(password: password, fields: fields, notes: noteLines.joined(separator: "\n"),
+                         raw: text, maskedRaw: maskedLines.joined(separator: "\n"))
+    }
+
+    /// `key: value`, where the key starts with a letter and has at most 40 letters, digits,
+    /// spaces, `_`, `-` or `.`. A bare URL such as `https://x` is not a field.
+    static func splitField(_ line: String) -> (String, String)? {
+        guard let colon = line.firstIndex(of: ":") else { return nil }
+        let key = line[..<colon].trimmingCharacters(in: .whitespaces)
+        let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+        guard let first = key.first, first.isLetter, key.count <= 40,
+              key.allSatisfy({ $0.isLetter || $0.isNumber || " _-.".contains($0) }),
+              !value.hasPrefix("//")
+        else { return nil }
+        return (key, value)
+    }
+
+    static func kind(forKey key: String, value: String) -> PassEntry.Field.Kind {
+        let k = key.lowercased()
+        if ["user", "username", "user name", "login", "account", "userid", "user id"].contains(k) { return .username }
+        if ["email", "e-mail", "mail"].contains(k) { return .email }
+        if ["url", "website", "site", "web", "link", "uri", "address"].contains(k) { return .url }
+        if ["otp", "totp", "otpauth"].contains(k) { return .otp }
+        let secretHints = ["pass", "pin", "secret", "token", "key", "cvv", "cvc", "answer", "recovery", "seed", "phrase"]
+        if secretHints.contains(where: { k.contains($0) }) { return .secret }
+        return .text
+    }
+}

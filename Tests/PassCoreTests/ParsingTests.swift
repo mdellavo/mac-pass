@@ -1,0 +1,156 @@
+import Foundation
+import Testing
+@testable import PassCore
+
+@Suite struct EntryParserTests {
+    @Test func passwordOnly() {
+        let entry = EntryParser.parse(text: "hunter2\n")
+        #expect(entry.password == "hunter2")
+        #expect(entry.fields.isEmpty)
+        #expect(entry.notes.isEmpty)
+    }
+
+    @Test func fieldsNotesAndOTP() {
+        let text = """
+        s3cret pass: with colon
+        username: marc
+        URL: https://example.com/login
+        otpauth://totp/Example:marc?secret=JBSWY3DPEHPK3PXP&issuer=Example
+        security answer: blue
+
+        Remember: rotate yearly is a field
+        https://example.com/help is a note
+        free text note
+        """
+        let entry = EntryParser.parse(text: text)
+        #expect(entry.password == "s3cret pass: with colon") // line 1 is never a field
+        #expect(entry.username?.value == "marc")
+        #expect(entry.url?.value == "https://example.com/login")
+        #expect(entry.otp?.value.hasPrefix("otpauth://totp/") == true)
+        #expect(entry.fields.first { $0.key == "security answer" }?.kind == .secret)
+        #expect(entry.fields.first { $0.key == "security answer" }?.isSensitive == true)
+        #expect(entry.fields.first { $0.key == "Remember" }?.kind == .text)
+        #expect(entry.notes == "https://example.com/help is a note\nfree text note")
+    }
+
+    @Test func crlfLineEndings() {
+        let entry = EntryParser.parse(text: "pw\r\nlogin: a\r\n")
+        #expect(entry.password == "pw")
+        #expect(entry.username?.value == "a")
+    }
+
+    @Test func binaryContent() {
+        #expect(EntryParser.parse(Data([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff])) == .binary(byteCount: 6))
+    }
+
+    @Test func emptyEntry() {
+        guard case .text(let entry) = EntryParser.parse(Data()) else { Issue.record("expected text"); return }
+        #expect(entry.password.isEmpty)
+    }
+}
+
+@Suite struct StoreTests {
+    func makeStore() throws -> URL {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("macpass-scan-\(UUID().uuidString)")
+        let fm = FileManager.default
+        for dir in ["web", "web/social", "empty", ".git/objects", "banks"] {
+            try fm.createDirectory(at: root.appendingPathComponent(dir), withIntermediateDirectories: true)
+        }
+        for file in ["web/github.gpg", "web/Gitlab.gpg", "web/social/mastodon.gpg", "banks/acme.gpg",
+                     "top.gpg", "readme.txt", ".gpg-id", "web/.gpg-id", ".git/objects/x.gpg"] {
+            try Data("x".utf8).write(to: root.appendingPathComponent(file))
+        }
+        try "ABCDEF\n# comment\n\nuser@example.com\n".write(to: root.appendingPathComponent("web/.gpg-id"), atomically: true, encoding: .utf8)
+        try "ROOTKEY\n".write(to: root.appendingPathComponent(".gpg-id"), atomically: true, encoding: .utf8)
+        // A symlink loop must not recurse forever.
+        try fm.createSymbolicLink(at: root.appendingPathComponent("web/loop"), withDestinationURL: root.appendingPathComponent("web"))
+        return root
+    }
+
+    @Test func scanBuildsSortedTree() throws {
+        let root = try makeStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let snapshot = try StoreScanner.scan(root)
+
+        #expect(snapshot.nodes.map(\.name) == ["banks", "empty", "web", "top"]) // folders first, hidden skipped
+        let web = try #require(snapshot.nodes.first { $0.name == "web" })
+        #expect(web.children?.map(\.name) == ["social", "github", "Gitlab"]) // loop skipped, case-insensitive
+        #expect(web.entryCount == 3)
+        #expect(snapshot.entries.map(\.path) == ["banks/acme", "web/social/mastodon", "web/github", "web/Gitlab", "top"])
+        #expect(snapshot.index()["web/"]?.kind == .folder)
+        #expect(snapshot.index()["web/github"]?.parentPath == "web")
+    }
+
+    @Test func missingStore() {
+        #expect(throws: StoreError.self) { try StoreScanner.scan(URL(fileURLWithPath: "/nonexistent/store")) }
+    }
+
+    @Test func recipientsWalkUp() throws {
+        let root = try makeStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect(StorePaths.recipients(forFolder: "web/social", in: root) == GPGIDFile(folderPath: "web", recipients: ["ABCDEF", "user@example.com"]))
+        #expect(StorePaths.recipients(forFolder: "banks", in: root)?.recipients == ["ROOTKEY"])
+    }
+
+    @Test func entryPathsStayInsideStore() throws {
+        let root = URL(fileURLWithPath: "/store")
+        #expect(try StorePaths.fileURL(forEntry: "web/github", in: root).path == "/store/web/github.gpg")
+        for bad in ["", "/etc/passwd", "../outside", "web/../../x", "web//x", "./x"] {
+            #expect(throws: PassError.self) { try StorePaths.fileURL(forEntry: bad, in: root) }
+        }
+    }
+
+    @Test func search() {
+        let entries = ["web/github", "work/git-server", "web/gitlab", "banks/acme"].map {
+            StoreNode(kind: .entry, name: String($0.split(separator: "/").last!), path: $0, children: nil, entryCount: 1)
+        }
+        #expect(StoreSearch.filter(entries, query: "git").map(\.path) == ["web/github", "work/git-server", "web/gitlab"])
+        #expect(StoreSearch.filter(entries, query: "web GIT").map(\.path) == ["web/github", "web/gitlab"])
+        #expect(StoreSearch.filter(entries, query: "acme").map(\.path) == ["banks/acme"])
+        #expect(StoreSearch.filter(entries, query: "  ").isEmpty)
+    }
+}
+
+@Suite struct DiagnosticsParsingTests {
+    @Test func pinentryProgram() {
+        let conf = """
+        # pinentry-program /old
+        default-cache-ttl 600
+        pinentry-program /usr/local/bin/pinentry-curses
+        pinentry-program /opt/homebrew/bin/pinentry-mac
+        """
+        #expect(Diagnostics.parsePinentryProgram(conf) == "/opt/homebrew/bin/pinentry-mac")
+        #expect(Diagnostics.parsePinentryProgram("# nothing\n") == nil)
+    }
+
+    @Test func passVersion() {
+        #expect(Diagnostics.parsePassVersion("=  pass: the standard unix  =\n=                  v1.7.4                  =") == "v1.7.4")
+    }
+
+    @Test func errorClassification() {
+        #expect(PassError.classify(status: 2, stderr: "gpg: decryption failed: No secret key\n", entryPath: "a") == .noSecretKey)
+        #expect(PassError.classify(status: 2, stderr: "gpg: public key decryption failed: Operation cancelled\n", entryPath: "a") == .cancelled)
+        #expect(PassError.classify(status: 1, stderr: "Error: a is not in the password store.\n", entryPath: "a") == .entryNotFound("a"))
+        if case .pinentryUnavailable = PassError.classify(status: 2, stderr: "gpg: public key decryption failed: Inappropriate ioctl for device", entryPath: "a") {} else {
+            Issue.record("expected pinentryUnavailable")
+        }
+    }
+}
+
+@Suite struct RawContentTests {
+    @Test func rawIsExactAndMaskedHidesSecrets() {
+        let text = "hunter2\r\nusername: marc\napi key: abc123\notpauth://totp/x?secret=JBSW\nnote\n"
+        let entry = EntryParser.parse(text: text)
+        #expect(entry.raw == text)
+        let m = PassEntry.mask
+        #expect(entry.maskedRaw == "\(m)\nusername: marc\napi key: \(m)\notpauth://\(m)\nnote\n")
+        #expect(!entry.maskedRaw.contains("hunter2"))
+        #expect(!entry.maskedRaw.contains("abc123"))
+        #expect(!entry.maskedRaw.contains("JBSW"))
+    }
+
+    @Test func emptyPasswordLineIsNotMasked() {
+        #expect(EntryParser.parse(text: "\nlogin: a").maskedRaw == "\nlogin: a")
+        #expect(EntryParser.parse(text: "").maskedRaw == "")
+    }
+}

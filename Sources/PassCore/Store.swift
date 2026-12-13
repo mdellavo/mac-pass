@@ -1,0 +1,183 @@
+import Foundation
+
+/// A folder or entry in the password store. Holds no secrets: only names derived from paths.
+public struct StoreNode: Identifiable, Hashable, Sendable {
+    public enum Kind: Sendable { case folder, entry }
+
+    public let kind: Kind
+    /// Display name: the file name without `.gpg`, or the folder name.
+    public let name: String
+    /// Path relative to the store root without `.gpg`, as `pass show` expects, e.g. `web/github`.
+    public let path: String
+    /// Child nodes for folders; `nil` for entries (what `List(children:)` expects).
+    public var children: [StoreNode]?
+    /// Number of entries below this folder (1 for an entry).
+    public let entryCount: Int
+
+    /// Unique across folders and entries: a folder `a` and an entry `a.gpg` may coexist.
+    public var id: String { kind == .folder ? path + "/" : path }
+
+    /// The containing folder's path, `""` at the root.
+    public var parentPath: String {
+        guard let slash = path.lastIndex(of: "/") else { return "" }
+        return String(path[..<slash])
+    }
+
+    public static func == (lhs: StoreNode, rhs: StoreNode) -> Bool { lhs.id == rhs.id }
+    public func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+/// The scanned contents of a store.
+public struct StoreSnapshot: Sendable {
+    public let rootURL: URL
+    /// Top-level nodes, folders first, each level sorted by name.
+    public let nodes: [StoreNode]
+    /// Every entry, flattened in tree order (used for search).
+    public let entries: [StoreNode]
+
+    /// Every node by `id`.
+    public func index() -> [String: StoreNode] {
+        var result: [String: StoreNode] = [:]
+        func visit(_ nodes: [StoreNode]) {
+            for node in nodes {
+                result[node.id] = node
+                if let children = node.children { visit(children) }
+            }
+        }
+        visit(nodes)
+        return result
+    }
+}
+
+public enum StoreError: Error, LocalizedError, Equatable {
+    case notFound(String)
+    case notADirectory(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .notFound(let path): "No password store found at \(path)."
+        case .notADirectory(let path): "\(path) is not a folder."
+        }
+    }
+}
+
+/// Builds the tree by reading the store folder directly. That is faster than `pass ls`,
+/// whose output is formatted for terminals, and it decrypts nothing.
+public enum StoreScanner {
+    static let maxDepth = 64
+
+    public static func scan(_ root: URL, fileManager: FileManager = .default) throws -> StoreSnapshot {
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: root.path, isDirectory: &isDirectory) else {
+            throw StoreError.notFound(root.path)
+        }
+        guard isDirectory.boolValue else { throw StoreError.notADirectory(root.path) }
+
+        var visited: Set<String> = [root.resolvingSymlinksInPath().path]
+        let nodes = scanFolder(root, relativePath: "", depth: 0, visited: &visited, fileManager: fileManager)
+
+        var entries: [StoreNode] = []
+        func flatten(_ nodes: [StoreNode]) {
+            for node in nodes {
+                if node.kind == .entry { entries.append(node) }
+                if let children = node.children { flatten(children) }
+            }
+        }
+        flatten(nodes)
+        return StoreSnapshot(rootURL: root, nodes: nodes, entries: entries)
+    }
+
+    private static func scanFolder(
+        _ url: URL, relativePath: String, depth: Int, visited: inout Set<String>, fileManager: FileManager
+    ) -> [StoreNode] {
+        guard depth < maxDepth,
+              let items = try? fileManager.contentsOfDirectory(
+                  at: url, includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey],
+                  options: [.skipsHiddenFiles]) // skips .git, .gpg-id, .extensions
+        else { return [] }
+
+        var folders: [StoreNode] = []
+        var entries: [StoreNode] = []
+
+        for item in items {
+            let resolved = item.resolvingSymlinksInPath()
+            let values = try? resolved.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey])
+            let name = item.lastPathComponent
+            let childPath = relativePath.isEmpty ? name : relativePath + "/" + name
+
+            if values?.isDirectory == true {
+                // Guard against symlink cycles.
+                guard visited.insert(resolved.path).inserted else { continue }
+                let children = scanFolder(item, relativePath: childPath, depth: depth + 1,
+                                          visited: &visited, fileManager: fileManager)
+                folders.append(StoreNode(kind: .folder, name: name, path: childPath, children: children,
+                                         entryCount: children.reduce(0) { $0 + $1.entryCount }))
+            } else if values?.isRegularFile == true, item.pathExtension == "gpg" {
+                let entryName = item.deletingPathExtension().lastPathComponent
+                let entryPath = relativePath.isEmpty ? entryName : relativePath + "/" + entryName
+                entries.append(StoreNode(kind: .entry, name: entryName, path: entryPath, children: nil, entryCount: 1))
+            }
+        }
+
+        let byName: (StoreNode, StoreNode) -> Bool = { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return folders.sorted(by: byName) + entries.sorted(by: byName)
+    }
+}
+
+/// Path helpers that keep every lookup inside the store.
+public enum StorePaths {
+    /// The `.gpg` file for an entry path. Rejects absolute paths and `..`.
+    public static func fileURL(forEntry entryPath: String, in storeRoot: URL) throws -> URL {
+        let components = entryPath.split(separator: "/", omittingEmptySubsequences: false)
+        guard !entryPath.isEmpty, !entryPath.hasPrefix("/"),
+              !components.contains(where: { $0 == ".." || $0 == "." || $0.isEmpty })
+        else { throw PassError.invalidEntryPath(entryPath) }
+        return storeRoot.appendingPathComponent(entryPath + ".gpg", isDirectory: false)
+    }
+
+    /// The `.gpg-id` that applies to a folder: the nearest one at or above it, as `pass` resolves it.
+    public static func recipients(forFolder folderPath: String, in storeRoot: URL) -> GPGIDFile? {
+        var components = folderPath.split(separator: "/").map(String.init)
+        while true {
+            let relative = components.joined(separator: "/")
+            let file = relative.isEmpty
+                ? storeRoot.appendingPathComponent(".gpg-id")
+                : storeRoot.appendingPathComponent(relative).appendingPathComponent(".gpg-id")
+            if let text = try? String(contentsOf: file, encoding: .utf8) {
+                let ids = text.split(whereSeparator: \.isNewline)
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { !$0.isEmpty && !$0.hasPrefix("#") }
+                return GPGIDFile(folderPath: relative, recipients: ids)
+            }
+            if components.isEmpty { return nil }
+            components.removeLast()
+        }
+    }
+}
+
+/// The recipients a folder's entries are encrypted to.
+public struct GPGIDFile: Sendable, Equatable {
+    /// Folder that holds the `.gpg-id`, `""` for the store root.
+    public let folderPath: String
+    public let recipients: [String]
+}
+
+/// Name search. Every whitespace-separated term must appear in the entry path.
+public enum StoreSearch {
+    public static func filter(_ entries: [StoreNode], query: String) -> [StoreNode] {
+        let terms = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !terms.isEmpty else { return [] }
+        let matches = entries.filter { entry in
+            let haystack = entry.path.lowercased()
+            return terms.allSatisfy { haystack.contains($0) }
+        }
+        // Entries whose own name starts with the first term come first.
+        let first = terms[0]
+        return matches.enumerated().sorted { a, b in
+            let aPrefix = a.element.name.lowercased().hasPrefix(first)
+            let bPrefix = b.element.name.lowercased().hasPrefix(first)
+            if aPrefix != bPrefix { return aPrefix }
+            return a.offset < b.offset
+        }.map(\.element)
+    }
+}

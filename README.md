@@ -1,0 +1,55 @@
+# MacPass
+
+A native macOS app for [pass](https://www.passwordstore.org/), the standard Unix password manager.
+
+MacPass wraps your installed `pass` and `gpg`. Your keys stay in `~/.gnupg`, and `gpg-agent`
+asks for your passphrase through `pinentry-mac`. The store files stay plain `pass` files, so
+the command line keeps working alongside the app.
+
+> **Status:** early development. Version 1 is read-only.
+
+## Features
+
+- Tree of folders and entries, read straight from the store folder
+- Entry pane: password, labeled fields (username, URL, and so on), and notes
+- Raw view (⌥⌘U) of the decrypted text exactly as stored
+- Secrets masked until revealed. Masks are a fixed length and hide again when the app loses focus.
+- Name search
+- Each folder shows who its entries are encrypted to (`.gpg-id`)
+- Setup check for gpg, pass, pinentry, secret keys and the store, with commands to fix problems
+- Decrypts with `pass show`, or with `gpg` directly
+
+Planned: clipboard copy with auto-clear, a menu bar panel and global hotkey, TOTP codes,
+Auto-Type and more. See [AGENTS.md](AGENTS.md#roadmap).
+
+## Requirements
+
+- macOS 14 or later
+- `brew install gnupg pass pinentry-mac`
+- `pinentry-program /opt/homebrew/bin/pinentry-mac` in `~/.gnupg/gpg-agent.conf`
+  (**MacPass → Check Setup…** shows the exact command)
+
+## Build and run
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # if xcode-select points at the Command Line Tools
+swift test                    # unit tests plus integration tests with a throwaway GNUPGHOME
+scripts/build-app.sh          # builds dist/MacPass.app
+open dist/MacPass.app
+```
+
+You can also open `Package.swift` in Xcode.
+
+## Layout
+
+| Path | What it holds |
+|---|---|
+| `Sources/PassCore` | Logic with no UI: tool discovery, store scanning, decryption, entry parsing, setup checks |
+| `Sources/MacPass` | SwiftUI app: sidebar tree, entry pane, raw view, setup check, settings |
+| `Tests/PassCoreTests` | Swift Testing suites |
+| `Support/Info.plist` | App bundle metadata |
+| `scripts/build-app.sh` | Builds the `.app` bundle |
+
+## Distribution
+
+Planned as a signed and notarized Homebrew cask.
