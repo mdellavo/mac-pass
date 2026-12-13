@@ -299,7 +299,7 @@ struct SecretValue: View {
                     .accessibilityLabel("Hidden")
             }
             RevealButton(revealKey: revealKey)
-            CopyButton(value: value, label: copyLabel)
+            CopyButton(value: value, label: copyLabel, sensitive: true)
         }
     }
 }
@@ -323,9 +323,11 @@ struct CopyButton: View {
     @Environment(AppModel.self) private var model
     let value: String
     let label: String
+    /// Passwords and secret fields: may need Touch ID first.
+    var sensitive = false
 
     var body: some View {
-        Button { model.copy(value, label: label) } label: {
+        Button { model.copy(value, label: label, sensitive: sensitive) } label: {
             Image(systemName: "doc.on.doc")
         }
         .buttonStyle(.borderless)

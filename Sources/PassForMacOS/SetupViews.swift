@@ -1,3 +1,4 @@
+import LocalAuthentication
 import AppKit
 import PassCore
 import SwiftUI
@@ -87,6 +88,7 @@ struct SecuritySettingsView: View {
     @AppStorage(SettingsKey.clearAgentOnLock) private var clearAgentOnLock = false
     @AppStorage(SettingsKey.rememberRecents) private var rememberRecents = true
     @AppStorage(SettingsKey.skipContentSearchConfirmation) private var skipContentSearchConfirmation = false
+    @AppStorage(SettingsKey.requireAuthentication) private var requireAuthentication = AuthenticationRequirement.off.rawValue
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -101,6 +103,15 @@ struct SecuritySettingsView: View {
                 Text("Clipboard")
             } footer: {
                 Text("Copies are marked so clipboard managers skip them, and they stay off Universal Clipboard. Pass for macOS only clears the clipboard if it still holds what Pass for macOS copied.")
+            }
+            Section {
+                Picker("Ask for \(Self.biometryName)", selection: $requireAuthentication) {
+                    ForEach(AuthenticationRequirement.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+            } header: {
+                Text(Self.biometryName)
+            } footer: {
+                Text("Covers revealing, Large Type, QR codes, history and previews, and optionally copying. After you authenticate, Pass for macOS doesn’t ask again for 5 minutes or until it locks. Your GnuPG passphrase is still asked for separately.")
             }
             Section("Revealing") {
                 Picker("Hide revealed secrets after", selection: $revealHideSeconds) {
@@ -135,6 +146,15 @@ struct SecuritySettingsView: View {
         }
         .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+extension SecuritySettingsView {
+    /// "Touch ID" on Macs that have it, otherwise the login password.
+    static var biometryName: String {
+        let context = LAContext()
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        return context.biometryType == .touchID ? "Touch ID" : "Your Login Password"
     }
 }
 

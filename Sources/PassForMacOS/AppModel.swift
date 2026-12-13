@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import LocalAuthentication
 import Observation
 import PassCore
 
@@ -31,6 +32,7 @@ enum SettingsKey {
     static let recents = "recents"
     static let rememberRecents = "rememberRecents"
     static let skipContentSearchConfirmation = "skipContentSearchConfirmation"
+    static let requireAuthentication = "requireAuthentication"
 
     /// Defaults for settings read through UserDefaults. `@AppStorage` declarations repeat them.
     static var defaults: [String: Any] { [
@@ -45,7 +47,25 @@ enum SettingsKey {
         showInDock: true,
         quickAccessHotKey: HotKeyPreset.shiftCommandSpace.rawValue,
         rememberRecents: true,
+        requireAuthentication: AuthenticationRequirement.off.rawValue,
     ] }
+}
+
+/// When to ask for Touch ID (or the login password) before showing or copying a secret.
+enum AuthenticationRequirement: String, CaseIterable, Identifiable {
+    case off, reveal, revealAndCopy
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .off: "Never"
+        case .reveal: "Before showing secrets"
+        case .revealAndCopy: "Before showing or copying secrets"
+        }
+    }
+
+    static var current: Self {
+        Self(rawValue: UserDefaults.standard.string(forKey: SettingsKey.requireAuthentication) ?? "") ?? .off
+    }
 }
 
 /// Keys for the reveal state of the open entry.
@@ -181,6 +201,10 @@ final class AppModel {
     @ObservationIgnored private var nodeIndex: [String: StoreNode] = [:]
     @ObservationIgnored private var decryptTask: Task<Void, Never>?
     @ObservationIgnored private var historyTask: Task<Void, Never>?
+    /// After Touch ID succeeds, it is not asked for again until this time (or a lock).
+    @ObservationIgnored private var authenticatedUntil: Date?
+    @ObservationIgnored private var authenticationInFlight: Task<Bool, Never>?
+    static let authenticationGracePeriod: TimeInterval = 5 * 60
     @ObservationIgnored private var revealTimers: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
     @ObservationIgnored private var didBootstrap = false
@@ -473,11 +497,12 @@ final class AppModel {
     func quickCopy(_ node: StoreNode, _ field: QuickCopyField) async throws -> String {
         quickAccessBusy = true
         defer { quickAccessBusy = false }
+        if field == .password, !(await authorize(.copy, reason: "copy a password")) { throw CancellationError() }
         let data = try await makeDecryptor().decrypt(entry: node.path)
         guard case .text(let entry) = EntryParser.parse(data) else { throw QuickCopyError.binary }
         switch field {
         case .password:
-            copy(entry.password, label: "Password")
+            copy(entry.password, label: "Password") // authorized above
             noteUsed(node.path)
             return "Password"
         case .username:
@@ -535,7 +560,64 @@ final class AppModel {
     func isRevealed(_ key: String) -> Bool { revealed.contains(key) }
 
     func toggleReveal(_ key: String) {
-        if revealed.contains(key) { conceal(key) } else { reveal(key) }
+        if revealed.contains(key) { conceal(key); return }
+        whenAuthorized(.reveal, reason: "show a secret") { $0.reveal(key) }
+    }
+
+    // MARK: Touch ID
+
+    enum ProtectedAction { case reveal, copy }
+
+    /// Whether `action` needs Touch ID right now under the current setting.
+    func needsAuthentication(_ action: ProtectedAction) -> Bool {
+        let requirement = AuthenticationRequirement.current
+        let required = switch action {
+        case .reveal: requirement != .off
+        case .copy: requirement == .revealAndCopy
+        }
+        guard required else { return false }
+        if let authenticatedUntil, authenticatedUntil > .now { return false }
+        return true
+    }
+
+    /// Runs `perform` now, or after Touch ID (or the login password) succeeds.
+    func whenAuthorized(_ action: ProtectedAction, reason: String, perform: @escaping @MainActor (AppModel) -> Void) {
+        guard needsAuthentication(action) else { perform(self); return }
+        Task { [weak self] in
+            guard let self, await self.authenticate(reason: reason) else { return }
+            perform(self)
+        }
+    }
+
+    /// Asks for Touch ID or the login password, unless the grace period still applies.
+    /// Concurrent requests share one prompt. Returns false if cancelled or unavailable.
+    func authorize(_ action: ProtectedAction, reason: String) async -> Bool {
+        guard needsAuthentication(action) else { return true }
+        return await authenticate(reason: reason)
+    }
+
+    private func authenticate(reason: String) async -> Bool {
+        if let authenticationInFlight { return await authenticationInFlight.value }
+        let task = Task<Bool, Never> { @MainActor in
+            let context = LAContext()
+            var error: NSError?
+            guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+                actionError = "Touch ID and password authentication aren’t available: \(error?.localizedDescription ?? "unknown error"). Turn off the Touch ID setting in Settings → Security to continue."
+                return false
+            }
+            do {
+                // The system shows "Pass for macOS is trying to <reason>."
+                try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+                return true
+            } catch {
+                return false // cancelled or failed: the system already told the user
+            }
+        }
+        authenticationInFlight = task
+        let granted = await task.value
+        authenticationInFlight = nil
+        if granted { authenticatedUntil = .now.addingTimeInterval(Self.authenticationGracePeriod) }
+        return granted
     }
 
     /// Shows a secret, hiding it again after the configured delay.
@@ -566,8 +648,13 @@ final class AppModel {
 
     // MARK: Clipboard
 
-    /// Copies through `SecureClipboard`. `sensitive` marks passwords and secret fields.
+    /// Copies through `SecureClipboard`. `sensitive` marks passwords and secret fields, which
+    /// may need Touch ID first (Settings → Security).
     func copy(_ value: String, label: String, sensitive: Bool = false) {
+        if sensitive, needsAuthentication(.copy) {
+            whenAuthorized(.copy, reason: "copy a secret") { $0.copy(value, label: label) }
+            return
+        }
         let seconds = UserDefaults.standard.integer(forKey: SettingsKey.clipboardClearSeconds)
         clipboard.copy(value, clearAfter: seconds > 0 ? .seconds(seconds) : nil)
 
@@ -585,7 +672,7 @@ final class AppModel {
 
     func copyPassword() {
         guard let entry = currentEntry else { return }
-        copy(entry.password, label: "Password")
+        copy(entry.password, label: "Password", sensitive: true)
     }
 
     func copyUsername() {
@@ -611,7 +698,9 @@ final class AppModel {
     }
 
     func present(_ value: String, label: String, mode: PresentedSecret.Mode) {
-        presentedSecret = PresentedSecret(label: label, value: value, mode: mode)
+        whenAuthorized(.reveal, reason: "show a secret") {
+            $0.presentedSecret = PresentedSecret(label: label, value: value, mode: mode)
+        }
     }
 
     func presentPasswordInLargeType() {
@@ -679,6 +768,7 @@ final class AppModel {
         cancelContentSearch()
         showHistory = false
         clearHistoryVersion()
+        authenticatedUntil = nil
         switch detail {
         case .loaded(let node, _), .loading(let node):
             detail = .locked(node, reason)
