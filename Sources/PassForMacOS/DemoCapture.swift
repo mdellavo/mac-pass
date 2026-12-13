@@ -53,6 +53,17 @@ final class DemoDirector {
         save(window, "copied")
         model.demoHideCopyNotice()
 
+        // History: the oldest version, from before the entry was renamed.
+        await waitUntil { self.model.entryHistory.count > 1 }
+        model.showHistory = true
+        await pause(0.6)
+        if let oldest = model.entryHistory.last { model.selectHistoryVersion(oldest) }
+        await waitUntil { if case .loaded = self.model.historyVersion { true } else { false } }
+        await pause(0.5)
+        if let sheet = window.attachedSheet { save(sheet, "history") }
+        model.showHistory = false
+        await pause(0.6)
+
         // Large Type and QR code.
         model.present("gH7!qLm2-vXr9#Tz", label: "Password", mode: .largeType)
         await pause(0.8)
@@ -78,6 +89,28 @@ final class DemoDirector {
         save(window, "search")
         writeGIF(frames, "search")
         model.searchText = ""
+
+        // Filters that look inside entries.
+        UserDefaults.standard.set(true, forKey: SettingsKey.skipContentSearchConfirmation)
+        model.searchText = "tag:cloud"
+        await pause(0.3)
+        model.startContentSearch()
+        await waitUntil { if case .finished = self.model.contentSearch { true } else { false } }
+        model.selection = "Work/aws-console"
+        await waitForEntry()
+        await pause(0.6)
+        save(window, "search-filters")
+        model.searchText = ""
+        UserDefaults.standard.removeObject(forKey: SettingsKey.skipContentSearchConfirmation)
+
+        // An expired password, and a binary entry's preview.
+        await open("Finance/brokerage")
+        save(window, "expired")
+        await open("Documents/backup-codes-qr")
+        model.reveal(RevealKey.attachment)
+        await pause(0.5)
+        save(window, "attachment")
+        model.concealAll()
 
         // Folder view and git status.
         model.selection = "Work/"

@@ -15,8 +15,8 @@ and your phone app keep working alongside it.
 
 ![Pass for macOS main window](docs/images/main.png)
 
-> **Status:** early development. Version 1 is read-only: browse, search, view and copy.
-> Editing comes in version 2. Screenshots use a demo store with made-up data.
+> **Status:** early development. Versions 1 and 1.x are read-only: browse, search, view, copy
+> and type. Editing comes in version 2. Screenshots use a demo store with made-up data.
 
 ## Features
 
@@ -28,15 +28,26 @@ and your phone app keep working alongside it.
 - **Raw view** (⌥⌘U) of the decrypted text exactly as stored, with secrets still masked
 - **One-time codes** (TOTP, including Steam Guard) with a live countdown, read from `otpauth://` lines
   as written by pass-otp
+- **Tags and expiry dates** from `tags:` and `expires:` fields, with a warning when a password has
+  expired or expires within 30 days
+- **Entry history** (⇧⌘H) from the store's git log, following renames. Pick a version to decrypt it
+  and see which fields changed since, by name.
+- **Previews for binary entries**: images and PDFs stored with `pass insert -m < file`, shown from
+  memory behind a reveal button
 - **Entry details**: path, modified date, last git commit and who the entry is encrypted for
 - **Large Type** (⌥⌘L) and **QR code** views for typing a password on another device
 
 ### Find things fast
 - **Fuzzy search** with matched letters in bold: `gh` finds `Work/github`, `gc` finds `GoogleCloud`
 - **Search inside entries** (opt-in): usernames, URLs, other plain fields and notes. Never passwords.
+- **Filters**: `user:alex`, `url:github`, `tag:finance`, `folder:work`, `is:expired`, `is:expiring`,
+  `is:otp`, any other field name (`account:"main card"`), and `-` to exclude
 - **Quick Access** (⇧⌘Space by default): a search panel over any app. ↩ copies the password,
   ⌥↩ the username, ⌃↩ the one-time code.
 - **Menu bar panel** with the same search, plus favorites and recent entries
+- **Auto-Type** (⇧⌘V, or ⇧↩ in Quick Access): types the username, Tab, password and Return into the
+  app you were using. Sequences such as `{USERNAME}{ENTER}{DELAY 500}{PASSWORD}{ENTER}` can be set
+  per entry in an `autotype:` field.
 
 | Fuzzy search | Quick Access | Menu bar |
 |:---:|:---:|:---:|
@@ -47,6 +58,7 @@ and your phone app keep working alongside it.
   after 30 seconds, when you switch apps, or when you switch entries
 - **Clipboard protection**: copies are marked so clipboard managers (Maccy, Raycast, Alfred) skip them,
   stay off Universal Clipboard, and are cleared after 45 seconds only if the clipboard still holds them
+- **Touch ID** (optional) before showing secrets, and optionally before copying or typing them
 - **Locking** (⌘L) clears decrypted contents. It also happens on screen lock, sleep and inactivity, and
   can optionally make `gpg-agent` forget cached passphrases.
 - **No secrets on disk or in arguments**: decrypted text stays in memory, passes through pipes rather
@@ -60,6 +72,8 @@ and your phone app keep working alongside it.
 | ![Raw view](docs/images/raw.png) Raw view | ![Copied to clipboard](docs/images/copied.png) Copy with auto-clear |
 | ![Large Type](docs/images/large-type.png) Large Type | ![QR code](docs/images/qr-code.png) QR code |
 | ![Security settings](docs/images/settings.png) Security settings | ![Setup check](docs/images/setup-check.png) Setup check |
+| ![Entry history](docs/images/history.png) Entry history | ![Search filters](docs/images/search-filters.png) Search filters |
+| ![Expired password](docs/images/expired.png) Expiry warning | ![Image preview](docs/images/attachment.png) Binary entry preview |
 | ![Locked](docs/images/locked.png) Locked | ![Folder details](docs/images/folder.png) Folder details |
 
 ## Install
@@ -100,6 +114,24 @@ keys and the store), and shows a command to copy for anything that's missing.
 The app uses `$PASSWORD_STORE_DIR` or `~/.password-store`. You can choose another store in
 **Settings → General**.
 
+## Entry format
+
+Entries are ordinary `pass` files. Pass for macOS reads these conventions:
+
+```
+gH7!qLm2-vXr9#Tz                     ← line 1: the password
+username: alex-dev                   ← fields (user, email, url, … are recognised)
+url: https://github.com/login
+tags: work, code                     ← tags (comma or space separated)
+expires: 2027-08-31                  ← expiry date (also 2027-08 or ISO 8601)
+autotype: {USERNAME}{TAB}{PASSWORD}{ENTER}
+otpauth://totp/GitHub:alex-dev?secret=…&issuer=GitHub
+Anything else is notes.
+```
+
+Fields whose names suggest a secret (`pin`, `token`, `api key`, `security answer`, …) are masked like
+the password and are never searched.
+
 ## Keyboard shortcuts
 
 | Action | Shortcut |
@@ -108,13 +140,15 @@ The app uses `$PASSWORD_STORE_DIR` or `~/.password-store`. You can choose anothe
 | Copy password | ⇧⌘C |
 | Copy username | ⌥⌘C |
 | Copy one-time code | ⌃⌘C |
+| Auto-Type into the previous app | ⇧⌘V |
+| Show entry history | ⇧⌘H |
 | Reveal or hide password | ⇧⌘P |
 | Show password in Large Type | ⌥⌘L |
 | Show raw contents | ⌥⌘U |
 | Add to or remove from favorites | ⌘D |
 | Lock | ⌘L |
 | Reload store | ⌘R |
-| In Quick Access: copy password, username or code, or open the entry | ↩, ⌥↩, ⌃↩, ⌘↩ |
+| In Quick Access: copy password, username or code, Auto-Type, or open the entry | ↩, ⌥↩, ⌃↩, ⇧↩, ⌘↩ |
 
 ## Roadmap
 
@@ -128,12 +162,12 @@ The app uses `$PASSWORD_STORE_DIR` or `~/.password-store`. You can choose anothe
 - [ ] First signed and notarized release on Homebrew
 
 **Version 1.x (still read-only)**
-- [ ] Auto-Type: type the username and password into the app in front
-- [ ] Entry history from git, with older versions decrypted on demand
-- [ ] Field search syntax (`user:`, `url:`, `tag:`, `is:expired`)
-- [ ] Expiry dates and tags from `expires:` and `tags:` fields
-- [ ] Previews for binary entries, such as attachments
-- [ ] Touch ID before revealing
+- [x] Auto-Type: type the username and password into the app you were using
+- [x] Entry history from git, with older versions decrypted on demand
+- [x] Field search syntax (`user:`, `url:`, `tag:`, `folder:`, `is:expired`)
+- [x] Expiry dates and tags from `expires:` and `tags:` fields
+- [x] Previews for binary entries, such as images and PDFs
+- [x] Touch ID before revealing
 
 **Version 2 (editing)**
 - [ ] Add, edit, move and delete entries, with a password and passphrase generator

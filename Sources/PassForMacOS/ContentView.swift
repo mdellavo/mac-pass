@@ -225,9 +225,10 @@ struct SearchResultsList: View {
             }
             if query.needsContent {
                 Section("Filters") {
-                    Text("These filters look inside entries. Press Return or use the button below to decrypt and search.")
+                    Text("Press Return to search inside entries.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 Section("Names") {

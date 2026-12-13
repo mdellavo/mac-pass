@@ -33,22 +33,43 @@ git -C "$PASSWORD_STORE_DIR" branch -m main
 add() { # add <path> <content>
   printf '%s\n' "$2" | pass insert --multiline --force "$1" >/dev/null
 }
+at() { # at <date>: commit date for the following pass commands
+  export GIT_AUTHOR_DATE="$1" GIT_COMMITTER_DATE="$1"
+}
+# Expiry dates relative to today, so the demo always has one expired and one expiring soon.
+EXPIRED="$(date -v-12d +%F)"
+SOON="$(date -v+9d +%F)"
+LATER="$(date -v+8m +%Y-%m)"
 
+# Work/github has a history: created as Code/github, renamed, then its password changed.
+at "$(date -v-14m '+%Y-%m-%dT10:12:00')"
+add "Code/github" "old-Pa55word!
+username: alex-dev
+url: github.com"
+at "$(date -v-7m '+%Y-%m-%dT16:40:00')"
+pass mv Code/github Work/github >/dev/null
+at "$(date -v-3d '+%Y-%m-%dT09:05:00')"
 add "Work/github" "gH7!qLm2-vXr9#Tz
 username: alex-dev
 url: https://github.com/login
+tags: work, code
+expires: $LATER
 otpauth://totp/GitHub:alex-dev?secret=JBSWY3DPEHPK3PXP&issuer=GitHub
 
 Recovery codes are printed and kept in the office safe."
+unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
 add "Work/gitlab" "Kp4\$wN8zR!m2Qe
 username: alex.devlin
-url: https://gitlab.example.com"
+url: https://gitlab.example.com
+tags: work, code"
 add "Work/aws-console" "aW5%nQ2!pL7rZx
 username: alex.devlin
 account id: 123456789012
 url: https://console.aws.amazon.com
 access key id: AKIAEXAMPLEDEMO42
-secret access key: wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+secret access key: wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
+tags: work, cloud
+expires: $SOON"
 add "Work/vpn" "corp-VPN-2026!
 username: adevlin
 server: vpn.example.com"
@@ -64,11 +85,16 @@ username: alexdevlin
 url: https://bank.example.com
 pin: 4821
 security answer: Blue Heron
+tags: finance
 
 Branch: Main Street, account ending 4417."
 add "Finance/brokerage" "Br0k3r-Q7!xZ2m
 username: alex.devlin
-url: https://invest.example.com"
+url: https://invest.example.com
+tags: finance
+expires: $EXPIRED
+
+Password rotation is required every 90 days."
 add "Shopping/amazon" "Az9#mQ2!xR7kLw
 email: alex@example.com
 url: https://www.amazon.com"
@@ -93,14 +119,48 @@ url: http://192.168.1.1"
 add "Services/GoogleCloud" "Gc7!kQ2#xZ9mRw
 email: alex@example.com
 url: https://console.cloud.google.com
+tags: cloud
 otpauth://totp/Google:alex@example.com?secret=MFRGGZDFMZTWQ2LK&issuer=Google"
 add "Services/cloudflare" "Cf8#xQ2!mZ7kRp
 email: alex@example.com
-url: https://dash.cloudflare.com"
+url: https://dash.cloudflare.com
+tags: cloud"
 add "Gaming/steam" "St3am!Q7xZ2#kM
 username: alexplays
 url: https://store.steampowered.com
 otpauth://totp/Steam:alexplays?secret=GEZDGNBVGY3TQOJQ&issuer=Steam"
+
+# A binary entry: a made-up QR-style image, stored the way `pass insert -m < file` does.
+python3 - "$DIR/backup-qr.png" <<'PY'
+import random, struct, sys, zlib
+random.seed(7)
+n, scale, quiet = 29, 10, 4
+grid = [[random.random() < 0.45 for _ in range(n)] for _ in range(n)]
+def finder(r0, c0):
+    for r in range(7):
+        for c in range(7):
+            edge = r in (0, 6) or c in (0, 6)
+            core = 2 <= r <= 4 and 2 <= c <= 4
+            grid[r0 + r][c0 + c] = edge or core
+for r0, c0 in ((0, 0), (0, n - 7), (n - 7, 0)):
+    finder(r0, c0)
+size = (n + 2 * quiet) * scale
+rows = []
+for y in range(size):
+    row = bytearray([0])
+    for x in range(size):
+        r, c = y // scale - quiet, x // scale - quiet
+        dark = 0 <= r < n and 0 <= c < n and grid[r][c]
+        row += bytes([0x1d, 0x1f, 0x2a]) if dark else bytes([0xff, 0xff, 0xff])
+    rows.append(bytes(row))
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+png += chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b"")
+open(sys.argv[1], "wb").write(png)
+PY
+pass insert --multiline --force "Documents/backup-codes-qr" < "$DIR/backup-qr.png" >/dev/null
+rm "$DIR/backup-qr.png"
 
 echo "Demo store ready:"
 echo "  GNUPGHOME=$GNUPGHOME"

@@ -29,7 +29,8 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - `Sources/PassCore`: no UI. Tool discovery (`Configuration.swift`), child processes
   (`ProcessRunner.swift`), store scanning, path safety and search (`Store.swift`), entry
   parsing (`Entry.swift`), decryptors and errors (`Decryption.swift`), setup checks
-  (`Diagnostics.swift`). Put logic here so it can be tested.
+  (`Diagnostics.swift`), search syntax (`SearchQuery.swift`), tags and expiry, git history
+  (`EntryHistory.swift`), Auto-Type sequences (`AutoType.swift`). Put logic here so it can be tested.
 - `Sources/PassForMacOS`: SwiftUI app. `AppModel` (`@MainActor @Observable`) owns all state; the views
   read it from the environment.
 - `Tests/PassCoreTests`: unit tests, plus `IntegrationTests` that create a throwaway
@@ -48,7 +49,7 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 
 - **Never pass secrets as process arguments.** Use stdin and stdout pipes (`ProcessRunner`).
 - **Never touch the user's real `~/.gnupg` or `~/.password-store` in tests.** Use `TestSandbox`.
-- **Never log, print or persist decrypted content.** Decrypted data lives only in `AppModel.detail`
+- **Never log, print or persist decrypted content.** Decrypted data lives only in `AppModel.detail` (and `historyVersion`)
   and is dropped when the selection changes or the app locks (`AppModel.lock`).
 - **Secrets are masked by default.** Use `SecretValue` (fields) or `maskedRaw` (raw view). Masks are a
   fixed length (`PassEntry.mask`) so they don't leak secret length. Reveals reset when the app
@@ -70,6 +71,16 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - **TOTP codes are shown unmasked** (they expire), but the otpauth secret is never displayed
   except on purpose, as a setup QR code.
 - **Leave ⌘C alone** so it still copies selected text. Entry shortcuts use ⇧⌘C and ⌥⌘C.
+- **Search filters never touch secrets** (`SearchQuery`): filters on passwords, secret fields or OTP
+  secrets are refused, and only `folder:` runs without decrypting.
+- **History decrypts through pipes only** (`EntryHistory`): `git show` output goes to `gpg --decrypt`'s
+  stdin. The old version lives in `AppModel.historyVersion` and is cleared on lock and selection change.
+- **Binary entries are previewed from memory** (`BinaryContent`, `BinaryEntryView`) behind a reveal key.
+  Never write them to a temporary file, Quick Look included.
+- **Touch ID gates go through `AppModel.whenAuthorized` / `authorize`**. Any new way to show, copy or
+  type a secret must use them (`sensitive: true` for copies).
+- **Auto-Type checks its target before every keystroke** (`AutoTyper`) and never types into pinentry,
+  system auth dialogs or this app. It counts as a copy for Touch ID.
 
 ## Conventions
 
@@ -91,5 +102,6 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   `scripts/release.sh`, `packaging/pass-macos.rb.template`, CI and release workflows): done.
   Before the first release you still need a Developer ID certificate, notary credentials, the tap repo
   and the release secrets. Don't reuse the old name "MacPass": it belongs to an unrelated KeePass app in homebrew/cask.
-- v1.x: Auto-Type, entry history from git, field search syntax, expiry dates and tags, attachments, Touch ID.
+- v1.x: done. Auto-Type (`AutoType`, `AutoTyper`), entry history (`EntryHistory`), field search syntax
+  (`SearchQuery`), tags and expiry (`TagsAndExpiry.swift`), binary previews (`BinaryContent`), Touch ID.
 - v2: editing, password generator, git sync, health report, ssh-agent, import.

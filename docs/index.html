@@ -196,7 +196,7 @@
   <section id="features">
     <div class="wrap">
       <h2>Everything you need to read your store</h2>
-      <p class="section-lede">Version 1 is read-only by design: browse, search, view and copy, with no risk of changing your store. Editing comes in version 2.</p>
+      <p class="section-lede">Read-only by design: browse, search, view, copy and type, with no risk of changing your store. Editing comes in version 2.</p>
       <div class="grid">
         <div class="card">
           <div class="icon" aria-hidden="true">⌕</div>
@@ -237,6 +237,31 @@
           <div class="icon" aria-hidden="true">⑂</div>
           <h3>Git-aware, read-only</h3>
           <p>See each entry's last commit and the store's branch and sync status. Pass for macOS never fetches, pulls, pushes or commits.</p>
+        </div>
+        <div class="card">
+          <div class="icon" aria-hidden="true">⌨</div>
+          <h3>Auto-Type</h3>
+          <p><kbd>⇧⌘V</kbd> types your username, Tab, password and Return into the app you were using, and stops if you switch away. Custom sequences per entry.</p>
+        </div>
+        <div class="card">
+          <div class="icon" aria-hidden="true">⏲</div>
+          <h3>Entry history</h3>
+          <p>Every version of an entry from git, even across <code>pass mv</code>. Decrypt an old one on demand and see which fields changed.</p>
+        </div>
+        <div class="card">
+          <div class="icon" aria-hidden="true">#</div>
+          <h3>Tags, expiry and filters</h3>
+          <p><code>tags:</code> and <code>expires:</code> fields show as tags and warnings. Search with <code>tag:</code>, <code>user:</code>, <code>url:</code>, <code>folder:</code> and <code>is:expired</code>.</p>
+        </div>
+        <div class="card">
+          <div class="icon" aria-hidden="true">▣</div>
+          <h3>Attachments</h3>
+          <p>Images and PDFs stored in pass are previewed from memory, hidden until you reveal them. Nothing is written to disk.</p>
+        </div>
+        <div class="card">
+          <div class="icon" aria-hidden="true">☝</div>
+          <h3>Touch ID</h3>
+          <p>Optionally ask for Touch ID before showing secrets, and before copying or typing them too.</p>
         </div>
         <div class="card">
           <div class="icon" aria-hidden="true">✓</div>
@@ -293,6 +318,10 @@
       <h2>Screenshots</h2>
       <p class="section-lede">Click any image to enlarge it.</p>
       <div class="gallery">
+        <figure><img src="images/history.png" alt="Entry history: three versions from git, the oldest selected and compared with the current one" loading="lazy"><figcaption>Entry history from git</figcaption></figure>
+        <figure><img src="images/search-filters.png" alt="Searching tag:cloud lists three entries tagged cloud" loading="lazy"><figcaption>Search filters</figcaption></figure>
+        <figure><img src="images/expired.png" alt="An entry with a banner saying the password has expired" loading="lazy"><figcaption>Expiry warnings</figcaption></figure>
+        <figure><img src="images/attachment.png" alt="A binary entry showing a PNG image preview" loading="lazy"><figcaption>Binary entry preview</figcaption></figure>
         <figure><img src="images/raw.png" alt="Raw view of an entry, with the password and one-time secret masked" loading="lazy"><figcaption>Raw view, with secrets still masked</figcaption></figure>
         <figure><img src="images/copied.png" alt="Password copied banner with a countdown to clearing" loading="lazy"><figcaption>Copied, and cleared after 45 seconds</figcaption></figure>
         <figure><img src="images/large-type.png" alt="A password shown in Large Type with numbered characters" loading="lazy"><figcaption>Large Type for typing on another device</figcaption></figure>
@@ -355,12 +384,12 @@ gpgconf --kill gpg-agent</pre>
         <div class="card">
           <h3>Version 1.x</h3>
           <ul>
-            <li>Auto-Type into the app in front</li>
-            <li>Entry history from git</li>
-            <li>Field search: <code>user:</code>, <code>url:</code>, <code>tag:</code></li>
-            <li>Expiry dates and tags</li>
-            <li>Attachment previews</li>
-            <li>Touch ID before revealing</li>
+            <li class="done">Auto-Type into the app you were using</li>
+            <li class="done">Entry history from git</li>
+            <li class="done">Field search: <code>user:</code>, <code>url:</code>, <code>tag:</code></li>
+            <li class="done">Expiry dates and tags</li>
+            <li class="done">Attachment previews</li>
+            <li class="done">Touch ID before revealing</li>
           </ul>
         </div>
         <div class="card">
