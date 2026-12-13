@@ -102,9 +102,18 @@ final class Counter: @unchecked Sendable {
 }
 
 @Suite struct StoreWatcherTests {
-    @Test func reportsChangesButIgnoresGit() async throws {
+    @Test func ignoresGitOnlyChanges() {
+        #expect(!StoreWatcher.isRelevant(["/s/.git/index", "/s/.git/objects/ab/cd", "/s/.git"]))
+        #expect(StoreWatcher.isRelevant(["/s/.git/index", "/s/web/github.gpg"]))
+        #expect(StoreWatcher.isRelevant(["/s/web"]))
+        #expect(!StoreWatcher.isRelevant([String]()))
+    }
+
+    /// FSEvents timing varies (CI machines can deliver late events), so this only checks
+    /// that a real change is reported.
+    @Test func reportsChanges() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("macpass-watch-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: root.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
         let counter = Counter()
@@ -112,10 +121,6 @@ final class Counter: @unchecked Sendable {
         watcher.start()
         defer { watcher.stop() }
         try await Task.sleep(for: .milliseconds(300))
-
-        try Data("x".utf8).write(to: root.appendingPathComponent(".git/index"))
-        try await Task.sleep(for: .milliseconds(800))
-        #expect(counter.value == 0)
 
         try Data("x".utf8).write(to: root.appendingPathComponent("new.gpg"))
         for _ in 0..<30 where counter.value == 0 { try await Task.sleep(for: .milliseconds(100)) }

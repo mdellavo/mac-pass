@@ -51,7 +51,11 @@ public final class StoreWatcher: @unchecked Sendable {
     }
 
     private func handle(_ paths: ArraySlice<String>) {
-        let relevant = paths.contains { !$0.contains("/.git/") && !$0.hasSuffix("/.git") }
-        if relevant { onChange() }
+        if Self.isRelevant(paths) { onChange() }
+    }
+
+    /// True unless every changed path is inside `.git`.
+    static func isRelevant<C: Collection<String>>(_ paths: C) -> Bool {
+        paths.contains { !$0.contains("/.git/") && !$0.hasSuffix("/.git") }
     }
 }
