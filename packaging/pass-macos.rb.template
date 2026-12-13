@@ -4,7 +4,7 @@ cask "pass-macos" do
 
   url "https://github.com/mdellavo/pass-macos/releases/download/v#{version}/pass-macos-#{version}.zip"
   name "Pass for macOS"
-  desc "Native macOS app for pass, the standard Unix password manager"
+  desc "Graphical client for pass, the standard Unix password manager"
   homepage "https://github.com/mdellavo/pass-macos"
 
   livecheck do
@@ -12,20 +12,21 @@ cask "pass-macos" do
     strategy :github_latest
   end
 
-  depends_on macos: ">= :sonoma"
   depends_on formula: ["gnupg", "pass", "pinentry-mac"]
+  depends_on macos: ">= :sonoma"
 
   app "Pass for macOS.app"
-
-  caveats <<~EOS
-    Pass for macOS asks for your GnuPG passphrase through pinentry-mac. If decryption fails,
-    add this line to ~/.gnupg/gpg-agent.conf and run `gpgconf --kill gpg-agent`:
-
-      pinentry-program #{HOMEBREW_PREFIX}/bin/pinentry-mac
-  EOS
 
   zap trash: [
     "~/Library/Preferences/io.github.mdellavo.pass-macos.plist",
     "~/Library/Saved Application State/io.github.mdellavo.pass-macos.savedState",
   ]
+
+  caveats <<~EOS
+@UNSIGNED_NOTE@
+    Pass for macOS asks for your GnuPG passphrase through pinentry-mac. If decryption fails,
+    add this line to ~/.gnupg/gpg-agent.conf and run `gpgconf --kill gpg-agent`:
+
+      pinentry-program #{HOMEBREW_PREFIX}/bin/pinentry-mac
+  EOS
 end

@@ -340,9 +340,10 @@
       <p class="section-lede">It needs macOS 14 or later and works with the <code>gnupg</code>, <code>pass</code> and <code>pinentry-mac</code> packages from Homebrew.</p>
       <div class="steps">
         <div class="card">
-          <h3>Homebrew <span class="pill">first release coming soon</span></h3>
+          <h3>Homebrew</h3>
           <p>The cask installs gnupg, pass and pinentry-mac for you.</p>
           <pre>brew install mdellavo/tap/pass-macos</pre>
+          <p class="note">Releases aren’t signed with an Apple Developer ID yet, so on first launch go to System Settings → Privacy &amp; Security and click <strong>Open Anyway</strong>. After upgrading, allow it again under Accessibility if you use Auto-Type.</p>
         </div>
         <div class="card">
           <h3>From source</h3>
@@ -378,7 +379,8 @@ gpgconf --kill gpg-agent</pre>
             <li class="done">Menu bar and Quick Access</li>
             <li class="done">One-time codes, Large Type, QR code</li>
             <li class="done">Favorites, recents, git details</li>
-            <li>Signed release on Homebrew</li>
+            <li>First release on Homebrew</li>
+            <li>Developer ID signing</li>
           </ul>
         </div>
         <div class="card">

@@ -100,8 +100,10 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - M4 (`MenuBarExtra`, `QuickAccessPanelController` and Carbon `GlobalHotKey`, Dock toggle, `SMAppService` login item): done.
 - M5 (`TOTP`, Large Type and QR sheet, favorites and recents, `GitInfo` details and status,
   `scripts/release.sh`, `packaging/pass-macos.rb.template`, CI and release workflows): done.
-  Before the first release you still need a Developer ID certificate, notary credentials, the tap repo
-  and the release secrets. Don't reuse the old name "MacPass": it belongs to an unrelated KeePass app in homebrew/cask.
+  Releases are unsigned (ad-hoc) until there is a Developer ID: `release.sh` and the workflow sign and
+  notarize only when `SIGN_IDENTITY` is set, and otherwise add `packaging/unsigned-note.txt` to the cask.
+  An unsigned release needs only the `mdellavo/homebrew-tap` repo (and a `TAP_TOKEN` secret to update it
+  from CI). Don't reuse the old name "MacPass": it belongs to an unrelated KeePass app in homebrew/cask.
 - v1.x: done. Auto-Type (`AutoType`, `AutoTyper`), entry history (`EntryHistory`), field search syntax
   (`SearchQuery`), tags and expiry (`TagsAndExpiry.swift`), binary previews (`BinaryContent`), Touch ID.
 - v2: editing, password generator, git sync, health report, ssh-agent, import.

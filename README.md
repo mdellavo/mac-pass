@@ -78,13 +78,19 @@ and your phone app keep working alongside it.
 
 ## Install
 
-### Homebrew (once the first release is published)
+### Homebrew
 
 ```sh
 brew install mdellavo/tap/pass-macos
 ```
 
 The cask installs `gnupg`, `pass` and `pinentry-mac` as dependencies.
+
+**First launch:** releases are not yet signed with an Apple Developer ID, so macOS blocks the app
+the first time. Open it once, then go to **System Settings → Privacy & Security** and click
+**Open Anyway**. macOS treats each upgrade as a new app, so if you use Auto-Type, allow it again
+under **Privacy & Security → Accessibility** after upgrading. Signed and notarized releases will
+remove both steps.
 
 ### From source
 
@@ -159,7 +165,8 @@ the password and are never searched.
 - [x] M3: fuzzy search, opt-in search inside entries, live reload when the store changes
 - [x] M4: menu bar panel, Quick Access hotkey, Dock and login options
 - [x] M5: one-time codes, Large Type and QR code, favorites and recents, git details, release pipeline
-- [ ] First signed and notarized release on Homebrew
+- [ ] First release on Homebrew (unsigned, from the personal tap)
+- [ ] Developer ID signing and notarization
 
 **Version 1.x (still read-only)**
 - [x] Auto-Type: type the username and password into the app you were using
@@ -200,14 +207,16 @@ See [AGENTS.md](AGENTS.md) for architecture notes and the security rules contrib
 
 ### Releasing
 
-Pass for macOS ships as a Developer ID–signed, notarized Homebrew cask.
+Pass for macOS ships as a Homebrew cask in the `mdellavo/homebrew-tap` repository.
 
-1. One-time setup (needs an Apple Developer Program membership): create a *Developer ID Application*
-   certificate, store notary credentials with `xcrun notarytool store-credentials`, and create the
-   `mdellavo/homebrew-tap` repository.
-2. Locally: `SIGN_IDENTITY="Developer ID Application: … (TEAMID)" NOTARY_PROFILE=… scripts/release.sh 1.0.0`
-   produces `dist/pass-macos-1.0.0.zip` and `dist/pass-macos.rb`.
-3. Or in CI: add the secrets listed in `.github/workflows/release.yml` and push a `v1.0.0` tag.
+- **Unsigned (current):** `scripts/release.sh 0.1.0` builds a universal, ad-hoc signed app and writes
+  `dist/pass-macos-0.1.0.zip` and `dist/pass-macos.rb`, whose caveats explain Open Anyway. In CI, push a
+  `v0.1.0` tag; with a `TAP_TOKEN` secret the workflow also updates the tap.
+- **Signed and notarized (later):** with an Apple Developer Program membership, create a *Developer ID
+  Application* certificate and notary credentials, then run
+  `SIGN_IDENTITY="Developer ID Application: … (TEAMID)" NOTARY_PROFILE=… scripts/release.sh 1.0.0`, or add the
+  secrets listed in `.github/workflows/release.yml`. The same script and workflow switch to signing
+  automatically, and the cask drops the unsigned note.
 
 ## License
 

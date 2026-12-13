@@ -1,0 +1,7 @@
+This build is not signed with an Apple Developer ID, so macOS blocks the first launch.
+Open Pass for macOS once, then go to System Settings → Privacy & Security and click
+"Open Anyway" next to the message about it. You only need to do this once per version.
+
+macOS also treats every upgrade as a new app: if you use Auto-Type, allow
+Pass for macOS again in System Settings → Privacy & Security → Accessibility.
+
