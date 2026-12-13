@@ -18,7 +18,8 @@ passphrases itself. Passphrase prompts come from `gpg-agent` via `pinentry-mac`.
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer  # if xcode-select points at the Command Line Tools
 swift build
 swift test                 # Swift Testing; integration tests need gpg and pass installed
-scripts/build-app.sh       # produces dist/MacPass.app (ad-hoc signed)
+scripts/build-app.sh       # produces dist/MacPass.app (ad-hoc signed; UNIVERSAL=1 for arm64+x86_64)
+scripts/release.sh 1.0.0   # Developer ID sign + notarize + zip + cask (needs credentials)
 ```
 
 Run `swift test` before finishing any change. Keep the build free of warnings.
@@ -55,6 +56,10 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   Its results hold decrypted snippets, so they are cleared on lock and on every query change.
 - **Quick Access copies without displaying** (`AppModel.quickCopy`): it decrypts, copies one value
   through `copy`, and keeps nothing.
+- **Git access is read-only** (`GitInfo`): `GIT_OPTIONAL_LOCKS=0`, never fetch, pull, push or write.
+- **Favorites and recents store entry paths only**, in UserDefaults. Never contents.
+- **TOTP codes are shown unmasked** (they expire), but the otpauth secret is never displayed
+  except on purpose, as a setup QR code.
 - **Leave ⌘C alone** so it still copies selected text. Entry shortcuts use ⇧⌘C and ⌥⌘C.
 
 ## Conventions
@@ -73,7 +78,10 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - M2 (SecureClipboard, Entry menu shortcuts, lock on demand, screen lock, sleep or idle, Security settings): done.
 - M3 (`FuzzyMatcher` / `StoreSearch`, opt-in `ContentSearch`, FSEvents `StoreWatcher`): done.
 - M4 (`MenuBarExtra`, `QuickAccessPanelController` and Carbon `GlobalHotKey`, Dock toggle, `SMAppService` login item): done.
-- M5: TOTP, Large Type and QR code, favorites and recents, metadata and git status, Developer ID signing,
-  notarization, Homebrew cask.
+- M5 (`TOTP`, Large Type and QR sheet, favorites and recents, `GitInfo` details and status,
+  `scripts/release.sh`, `packaging/macpass.rb.template`, CI and release workflows): done.
+  Before the first release you still need a Developer ID certificate, notary credentials, the tap repo
+  and the release secrets. The `macpass` cask token and the app name clash with the existing
+  KeePass app "MacPass" in homebrew/cask, so pick a new name first.
 - v1.x: Auto-Type, entry history from git, field search syntax, expiry dates and tags, attachments, Touch ID.
 - v2: editing, password generator, git sync, health report, ssh-agent, import.

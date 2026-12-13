@@ -102,6 +102,14 @@ struct EntryView: View {
                     }
                     .help("Copy password (⇧⌘C)")
                 }
+                ToolbarItem {
+                    let favorite = model.isFavorite(node.path)
+                    Button { model.toggleFavorite(node.path) } label: {
+                        Label(favorite ? "Remove from Favorites" : "Add to Favorites",
+                              systemImage: favorite ? "star.fill" : "star")
+                    }
+                    .help(favorite ? "Remove from Favorites (⌘D)" : "Add to Favorites (⌘D)")
+                }
             }
         }
     }
@@ -116,7 +124,18 @@ struct FieldsView: View {
         Form {
             Section {
                 LabeledContent("Password") {
-                    SecretValue(value: entry.password, revealKey: RevealKey.password, copyLabel: "Password")
+                    HStack(spacing: 8) {
+                        SecretValue(value: entry.password, revealKey: RevealKey.password, copyLabel: "Password")
+                        Menu {
+                            Button("Show in Large Type") { model.present(entry.password, label: "Password", mode: .largeType) }
+                            Button("Show as QR Code") { model.present(entry.password, label: "Password", mode: .qrCode) }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                    }
                 }
             }
             if !entry.fields.isEmpty {
@@ -142,6 +161,9 @@ struct FieldsView: View {
                     }
                 }
             }
+            if let metadata = model.entryMetadata {
+                EntryDetailsSection(metadata: metadata)
+            }
         }
         .formStyle(.grouped)
     }
@@ -154,9 +176,7 @@ struct FieldRow: View {
         LabeledContent(field.key.capitalized) {
             switch field.kind {
             case .otp:
-                // TOTP codes arrive in M5. The secret itself is never displayed.
-                Text("One-time code set up")
-                    .foregroundStyle(.secondary)
+                OneTimeCodeRow(field: field)
             case _ where field.isSensitive:
                 SecretValue(value: field.value, revealKey: RevealKey.field(field.id), copyLabel: field.key.capitalized)
             case .url:

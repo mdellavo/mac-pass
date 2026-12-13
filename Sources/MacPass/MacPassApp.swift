@@ -46,12 +46,23 @@ struct MacPassApp: App {
                     .disabled(model.currentEntry?.username == nil)
                 Button("Copy URL") { model.copyURL() }
                     .disabled(model.currentEntry?.url == nil)
+                Button("Copy One-Time Code") { model.copyOneTimeCode() }
+                    .keyboardShortcut("c", modifiers: [.command, .control])
+                    .disabled(model.currentTOTP == nil)
                 Divider()
                 Button(model.isRevealed(RevealKey.password) ? "Hide Password" : "Reveal Password") {
                     model.toggleReveal(RevealKey.password)
                 }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
                 .disabled(model.currentEntry == nil)
+                Button("Show Password in Large Type") { model.presentPasswordInLargeType() }
+                    .keyboardShortcut("l", modifiers: [.command, .option])
+                    .disabled(model.currentEntry == nil)
+                Button(model.selectedEntryPath.map(model.isFavorite) == true ? "Remove from Favorites" : "Add to Favorites") {
+                    if let path = model.selectedEntryPath { model.toggleFavorite(path) }
+                }
+                .keyboardShortcut("d")
+                .disabled(model.selectedEntryPath == nil)
                 Button("Clear Clipboard") { model.clearClipboard() }
                     .disabled(model.clipboardNotice == nil)
                 Divider()

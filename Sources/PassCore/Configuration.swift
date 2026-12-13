@@ -5,14 +5,16 @@ public struct ToolPaths: Sendable, Equatable {
     public var gpg: URL?
     public var pass: URL?
     public var gpgconf: URL?
+    public var git: URL?
     /// Directories searched, in order. Also prepended to `PATH` for child processes,
     /// because apps launched from Finder do not inherit the user's shell `PATH`.
     public var searchDirectories: [String]
 
-    public init(gpg: URL?, pass: URL?, gpgconf: URL?, searchDirectories: [String]) {
+    public init(gpg: URL?, pass: URL?, gpgconf: URL?, git: URL? = nil, searchDirectories: [String]) {
         self.gpg = gpg
         self.pass = pass
         self.gpgconf = gpgconf
+        self.git = git
         self.searchDirectories = searchDirectories
     }
 }
@@ -41,6 +43,15 @@ public enum ToolLocator {
             gpg: find(["gpg", "gpg2"]),
             pass: find(["pass"]),
             gpgconf: find(["gpgconf"]),
+            git: find(["git"]).flatMap { url in
+                // /usr/bin/git is a stub that pops up an "install developer tools" dialog when
+                // the Command Line Tools are missing. Only use it when they are installed.
+                guard url.path == "/usr/bin/git" else { return url }
+                let installed = ["/Library/Developer/CommandLineTools/usr/bin/git",
+                                 "/Applications/Xcode.app/Contents/Developer/usr/bin/git"]
+                    .contains { fileManager.isExecutableFile(atPath: $0) }
+                return installed ? url : nil
+            },
             searchDirectories: directories
         )
     }

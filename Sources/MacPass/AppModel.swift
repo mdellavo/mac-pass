@@ -26,6 +26,10 @@ enum SettingsKey {
     static let showInMenuBar = "showInMenuBar"
     static let showInDock = "showInDock"
     static let quickAccessHotKey = "quickAccessHotKey"
+    // Favorites and recents (entry paths only, never contents)
+    static let favorites = "favorites"
+    static let recents = "recents"
+    static let rememberRecents = "rememberRecents"
 
     /// Defaults for settings read through UserDefaults. `@AppStorage` declarations repeat them.
     static var defaults: [String: Any] { [
@@ -39,6 +43,7 @@ enum SettingsKey {
         showInMenuBar: true,
         showInDock: true,
         quickAccessHotKey: HotKeyPreset.shiftCommandSpace.rawValue,
+        rememberRecents: true,
     ] }
 }
 
@@ -79,6 +84,23 @@ enum ContentSearchState: Equatable {
     case finished(results: [ContentSearchResult], failures: Int)
 }
 
+/// A secret shown in the Large Type / QR code sheet.
+struct PresentedSecret: Identifiable {
+    enum Mode { case largeType, qrCode }
+    let id = UUID()
+    let label: String
+    let value: String
+    var mode: Mode
+}
+
+/// Non-secret details about the open entry.
+struct EntryMetadata {
+    let path: String
+    let modified: Date?
+    let lastCommit: GitInfo.Commit?
+    let recipients: GPGIDFile?
+}
+
 /// The "copied" banner.
 struct ClipboardNotice: Equatable {
     let id = UUID()
@@ -102,6 +124,19 @@ final class AppModel {
     private(set) var clipboardNotice: ClipboardNotice?
     /// Holds snippets of decrypted (non-secret) text, so it is cleared on lock and on every query change.
     private(set) var contentSearch: ContentSearchState = .idle
+    /// Entry paths, in the order they were starred.
+    private(set) var favorites: [String] = UserDefaults.standard.stringArray(forKey: SettingsKey.favorites) ?? [] {
+        didSet { UserDefaults.standard.set(favorites, forKey: SettingsKey.favorites) }
+    }
+    /// Most recently used entry paths, newest first.
+    private(set) var recents: [String] = UserDefaults.standard.stringArray(forKey: SettingsKey.recents) ?? [] {
+        didSet { UserDefaults.standard.set(recents, forKey: SettingsKey.recents) }
+    }
+    private(set) var entryMetadata: EntryMetadata?
+    private(set) var gitStatus: GitInfo.Status?
+    var presentedSecret: PresentedSecret?
+    /// A one-off error from an action that has no screen of its own (e.g. a context-menu copy).
+    var actionError: String?
 
     var selection: StoreNode.ID? {
         didSet { if selection != oldValue { selectionChanged() } }
@@ -200,7 +235,9 @@ final class AppModel {
                 self.selection = nil
                 clearDetail()
             }
+            gitStatus = await GitInfo.status(configuration: configuration)
         } catch {
+            gitStatus = nil
             snapshot = nil
             nodeIndex = [:]
             storeError = error.localizedDescription
@@ -228,6 +265,7 @@ final class AppModel {
         decryptTask?.cancel()
         decryptTask = nil
         concealAll()
+        entryMetadata = nil
         guard let selection, let node = nodeIndex[selection] else {
             detail = .empty
             return
@@ -254,6 +292,8 @@ final class AppModel {
                 let content = EntryParser.parse(data)
                 guard !Task.isCancelled else { return }
                 self?.detail = .loaded(node, content)
+                self?.noteUsed(node.path)
+                await self?.loadMetadata(for: node)
             } catch is CancellationError {
                 // A newer selection or a lock replaced this one.
             } catch let error as PassError {
@@ -264,6 +304,16 @@ final class AppModel {
                 self?.detail = .failed(node, .commandFailed(status: -1, message: error.localizedDescription))
             }
         }
+    }
+
+    private func loadMetadata(for node: StoreNode) async {
+        let configuration = configuration
+        let file = try? StorePaths.fileURL(forEntry: node.path, in: configuration.storeURL)
+        let modified = file.flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+        let commit = await GitInfo.lastCommit(forEntry: node.path, configuration: configuration)
+        let recipients = StorePaths.recipients(forFolder: node.parentPath, in: configuration.storeURL)
+        guard selection == node.id else { return }
+        entryMetadata = EntryMetadata(path: node.path, modified: modified, lastCommit: commit, recipients: recipients)
     }
 
     /// Drops decrypted content from the model.
@@ -305,16 +355,20 @@ final class AppModel {
     }
 
     /// Entries offered before anything is typed in Quick Access.
-    var quickAccessSuggestions: [StoreNode] { [] }
+    var quickAccessSuggestions: [StoreNode] {
+        var seen = Set<String>()
+        return (favoriteNodes + recentNodes).filter { seen.insert($0.id).inserted }
+    }
 
-    enum QuickCopyField { case password, username }
+    enum QuickCopyField { case password, username, oneTimeCode }
 
     enum QuickCopyError: LocalizedError {
-        case binary, noUsername
+        case binary, noUsername, noOneTimeCode
         var errorDescription: String? {
             switch self {
             case .binary: "This entry isn’t text."
             case .noUsername: "This entry has no username field."
+            case .noOneTimeCode: "This entry has no one-time password."
             }
         }
     }
@@ -329,11 +383,18 @@ final class AppModel {
         switch field {
         case .password:
             copy(entry.password, label: "Password")
+            noteUsed(node.path)
             return "Password"
         case .username:
             guard let username = entry.username else { throw QuickCopyError.noUsername }
             copy(username.value, label: username.key.capitalized)
+            noteUsed(node.path)
             return username.key.capitalized
+        case .oneTimeCode:
+            guard let otp = entry.otp else { throw QuickCopyError.noOneTimeCode }
+            copy(try TOTP(otp.value).code(), label: "One-time code")
+            noteUsed(node.path)
+            return "One-time code"
         }
     }
 
@@ -402,6 +463,7 @@ final class AppModel {
 
     /// Hides every revealed secret (selection change, app deactivation, lock).
     func concealAll() {
+        presentedSecret = nil
         revealed.removeAll()
         revealTimers.values.forEach { $0.cancel() }
         revealTimers.removeAll()
@@ -441,6 +503,66 @@ final class AppModel {
     }
 
     func clearClipboard() { clipboard.clearIfOwned() }
+
+    /// The open entry's one-time password generator, if it has a usable one.
+    var currentTOTP: TOTP? {
+        currentEntry?.otp.flatMap { try? TOTP($0.value) }
+    }
+
+    func copyOneTimeCode() {
+        guard let totp = currentTOTP else { return }
+        copy(totp.code(), label: "One-time code")
+    }
+
+    func present(_ value: String, label: String, mode: PresentedSecret.Mode) {
+        presentedSecret = PresentedSecret(label: label, value: value, mode: mode)
+    }
+
+    func presentPasswordInLargeType() {
+        guard let entry = currentEntry else { return }
+        present(entry.password, label: "Password", mode: .largeType)
+    }
+
+    // MARK: Favorites and recents
+
+    func isFavorite(_ path: String) -> Bool { favorites.contains(path) }
+
+    func toggleFavorite(_ path: String) {
+        if let index = favorites.firstIndex(of: path) { favorites.remove(at: index) } else { favorites.append(path) }
+    }
+
+    /// Favorites that still exist in the store.
+    var favoriteNodes: [StoreNode] { favorites.compactMap { nodeIndex[$0] } }
+
+    var recentNodes: [StoreNode] { recents.compactMap { nodeIndex[$0] } }
+
+    private func noteUsed(_ path: String) {
+        guard UserDefaults.standard.bool(forKey: SettingsKey.rememberRecents) else { return }
+        recents = Array(([path] + recents.filter { $0 != path }).prefix(10))
+    }
+
+    func clearRecents() { recents = [] }
+
+    /// Selected entry path, if an entry is selected.
+    var selectedEntryPath: String? {
+        guard let selection, let node = nodeIndex[selection], node.kind == .entry else { return nil }
+        return node.path
+    }
+
+    /// Copies from an entry that is not open (context menu), reporting failures in an alert.
+    func copyFromList(_ node: StoreNode, _ field: QuickCopyField) {
+        Task {
+            do { _ = try await quickCopy(node, field) } catch is CancellationError {} catch {
+                actionError = error.localizedDescription
+            }
+        }
+    }
+
+    func fileURL(for node: StoreNode) -> URL {
+        node.kind == .folder
+            ? configuration.storeURL.appendingPathComponent(node.path, isDirectory: true)
+            : configuration.storeURL.appendingPathComponent(node.path + ".gpg")
+    }
 
     // MARK: Lock
 

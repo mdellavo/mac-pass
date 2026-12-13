@@ -45,6 +45,7 @@ struct QuickAccessView: View {
                         guard let node = currentNode else { return .handled }
                         if press.modifiers.contains(.command) { open(node) }
                         else if press.modifiers.contains(.option) { copy(node, .username) }
+                        else if press.modifiers.contains(.control) { copy(node, .oneTimeCode) }
                         else { copy(node, .password) }
                         return .handled
                     }
@@ -66,7 +67,8 @@ struct QuickAccessView: View {
                 .onChange(of: highlighted) { if let highlighted { proxy.scrollTo(highlighted) } }
                 .overlay {
                     if results.isEmpty {
-                        Text(query.isEmpty ? "Type to search \(model.snapshot?.entries.count ?? 0) entries" : "No matches")
+                        Text(query.isEmpty ? "Type to search \(model.snapshot?.entries.count ?? 0) entries.\nFavorites and recent entries appear here." : "No matches")
+                            .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -95,7 +97,7 @@ struct QuickAccessView: View {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 Text(text).lineLimit(2)
             case nil:
-                Text("↩ password · ⌥↩ username · ⌘↩ open")
+                Text("↩ password · ⌥↩ username · ⌃↩ code · ⌘↩ open")
                     .foregroundStyle(.secondary)
             }
             Spacer()

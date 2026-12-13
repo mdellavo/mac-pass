@@ -9,7 +9,7 @@
 	<key>CFBundleExecutable</key>
 	<string>MacPass</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.example.macpass</string>
+	<string>io.github.mdellavo.macpass</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>

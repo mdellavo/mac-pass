@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 # Builds dist/MacPass.app from the Swift package.
+#
 # Usage: scripts/build-app.sh [debug|release]
-# Signs ad hoc with the hardened runtime. Developer ID signing and notarization come in M5.
+# Environment:
+#   VERSION=1.2.3     sets CFBundleShortVersionString (default: from Support/Info.plist)
+#   BUILD_NUMBER=42   sets CFBundleVersion
+#   UNIVERSAL=1       builds for both arm64 and x86_64
+#   SIGN_IDENTITY=…   codesigning identity (default "-", ad hoc). Release builds use
+#                     "Developer ID Application: …"; see scripts/release.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -10,14 +16,26 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app ]]; then
   export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 
-swift build -c "$CONFIG" --product MacPass
-BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
+ARCH_FLAGS=()
+if [[ "${UNIVERSAL:-0}" == "1" ]]; then ARCH_FLAGS=(--arch arm64 --arch x86_64); fi
+
+swift build -c "$CONFIG" --product MacPass ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}
+BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"})"
 
 APP=dist/MacPass.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/MacPass" "$APP/Contents/MacOS/MacPass"
 cp Support/Info.plist "$APP/Contents/Info.plist"
-codesign --force --sign - --options runtime "$APP"
+if [[ -n "${VERSION:-}" ]]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION#v}" "$APP/Contents/Info.plist"
+fi
+if [[ -n "${BUILD_NUMBER:-}" ]]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
+fi
+
+# Hardened runtime is required for notarization. MacPass needs no entitlements:
+# it is not sandboxed, and launching gpg/pass/git is allowed under the hardened runtime.
+codesign --force --timestamp=none --options runtime --sign "${SIGN_IDENTITY:--}" "$APP"
 
 echo "Built $APP"

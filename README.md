@@ -22,6 +22,13 @@ the command line keeps working alongside the app.
 - Menu bar panel and a global **Quick Access** shortcut (⇧⌘Space by default) that opens a search panel
   over any app: ↩ copies the password, ⌥↩ the username, ⌘↩ opens the entry in MacPass
 - Can run from the menu bar only (no Dock icon), keeps running when the window is closed, and can open at login
+- One-time codes (TOTP, including Steam Guard) with a countdown, read from `otpauth://` lines as written by pass-otp.
+  ⌃⌘C copies the code, and a setup QR code moves the secret to another authenticator.
+- Large Type (⌥⌘L) and QR code views of a password, for typing it on another device
+- Favorites (⌘D) and recent entries, shown in the sidebar and in Quick Access
+- Entry details: path, modified date, last git commit, and who it is encrypted for. Git branch and
+  sync status appear under the sidebar (read-only; MacPass never fetches or pushes).
+- Right-click actions on entries: copy password, username or one-time code without opening the entry
 - Security settings: clipboard timeout, auto-hide for revealed secrets, hidden notes, lock triggers
 - Fuzzy name search with matched characters in bold (`gh` finds `web/github`, `gc` finds `GoogleCloud`)
 - Opt-in search inside entries: usernames, URLs, other plain fields and notes. Never passwords or secret fields.
@@ -30,8 +37,7 @@ the command line keeps working alongside the app.
 - Setup check for gpg, pass, pinentry, secret keys and the store, with commands to fix problems
 - Decrypts with `pass show`, or with `gpg` directly
 
-Planned: TOTP codes,
-Auto-Type and more. See [AGENTS.md](AGENTS.md#roadmap).
+Planned: Auto-Type, entry history from git, Touch ID and more. See [AGENTS.md](AGENTS.md#roadmap).
 
 ## Requirements
 
@@ -61,9 +67,20 @@ You can also open `Package.swift` in Xcode.
 | `Support/Info.plist` | App bundle metadata |
 | `scripts/build-app.sh` | Builds the `.app` bundle |
 
-## Distribution
+## Releasing
 
-Planned as a signed and notarized Homebrew cask.
+MacPass ships as a Developer ID–signed, notarized Homebrew cask.
+
+1. One-time setup (needs an Apple Developer Program membership):
+   - Create a *Developer ID Application* certificate.
+   - Store notary credentials with `xcrun notarytool store-credentials`.
+   - Create the tap repository `mdellavo/homebrew-tap`.
+2. Locally: `SIGN_IDENTITY="Developer ID Application: … (TEAMID)" NOTARY_PROFILE=… scripts/release.sh 1.0.0`
+   produces `dist/MacPass-1.0.0.zip` and `dist/macpass.rb`.
+3. Or in CI: add the secrets listed in `.github/workflows/release.yml` and push a `v1.0.0` tag.
+   The workflow tests, signs, notarizes, publishes a GitHub release and updates the tap.
+
+Users then install with `brew install mdellavo/tap/macpass`.
 
 ## License
 

@@ -1,3 +1,4 @@
+import AppKit
 import PassCore
 import SwiftUI
 
@@ -37,6 +38,15 @@ struct ContentView: View {
         .sheet(isPresented: $model.showDiagnostics) {
             DiagnosticsView()
         }
+        .sheet(item: $model.presentedSecret) { secret in
+            LargeTypeSheet(secret: secret)
+        }
+        .alert("Couldn’t Copy", isPresented: Binding(
+            get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(model.actionError ?? "")
+        }
         .onAppear {
             // Lets the menu bar panel and Quick Access reopen this window after it is closed.
             model.openMainWindow = { [openWindow] in openWindow(id: "main") }
@@ -63,19 +73,70 @@ struct SidebarView: View {
             } else if !model.searchText.isEmpty {
                 SearchResultsList()
             } else {
-                List(model.nodes, children: \.children, selection: $model.selection) { node in
-                    NodeRow(node: node, showsFolder: false)
+                List(selection: $model.selection) {
+                    if !model.favoriteNodes.isEmpty {
+                        Section("Favorites") {
+                            ForEach(model.favoriteNodes) { node in
+                                NodeRow(node: node, showsFolder: true)
+                                    .entryContextMenu(node)
+                            }
+                        }
+                    }
+                    Section("Store") {
+                        OutlineGroup(model.nodes, children: \.children) { node in
+                            NodeRow(node: node, showsFolder: false)
+                                .entryContextMenu(node)
+                        }
+                    }
                 }
             }
         }
         .searchable(text: $model.searchText, placement: .sidebar, prompt: "Search")
         .safeAreaInset(edge: .bottom) {
             if let snapshot = model.snapshot {
-                Text("\(snapshot.entries.count) entries")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                VStack(spacing: 2) {
+                    Text("\(snapshot.entries.count) entries")
+                    if let git = model.gitStatus { GitStatusLine(status: git) }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+            }
+        }
+    }
+}
+
+extension View {
+    /// Right-click actions for a sidebar row.
+    func entryContextMenu(_ node: StoreNode) -> some View {
+        modifier(EntryContextMenu(node: node))
+    }
+}
+
+struct EntryContextMenu: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let node: StoreNode
+
+    func body(content: Content) -> some View {
+        content.contextMenu {
+            if node.kind == .entry {
+                Button("Copy Password") { model.copyFromList(node, .password) }
+                Button("Copy Username") { model.copyFromList(node, .username) }
+                Button("Copy One-Time Code") { model.copyFromList(node, .oneTimeCode) }
+                Divider()
+                Button(model.isFavorite(node.path) ? "Remove from Favorites" : "Add to Favorites") {
+                    model.toggleFavorite(node.path)
+                }
+                Divider()
+                Button("Copy Entry Name") {
+                    // An entry name is not secret, so no auto-clear.
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(node.path, forType: .string)
+                }
+            }
+            Button("Show in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([model.fileURL(for: node)])
             }
         }
     }

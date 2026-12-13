@@ -80,6 +80,8 @@ struct SecuritySettingsView: View {
     @AppStorage(SettingsKey.lockOnScreenLock) private var lockOnScreenLock = true
     @AppStorage(SettingsKey.idleLockMinutes) private var idleLockMinutes = 5
     @AppStorage(SettingsKey.clearAgentOnLock) private var clearAgentOnLock = false
+    @AppStorage(SettingsKey.rememberRecents) private var rememberRecents = true
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         Form {
@@ -100,6 +102,15 @@ struct SecuritySettingsView: View {
                     Text("Never").tag(0)
                 }
                 Toggle("Hide notes until revealed", isOn: $hideNotes)
+            }
+            Section {
+                Toggle("Remember recently used entries", isOn: $rememberRecents)
+                    .onChange(of: rememberRecents) { if !rememberRecents { model.clearRecents() } }
+                Button("Clear Recent Entries") { model.clearRecents() }
+            } header: {
+                Text("History")
+            } footer: {
+                Text("Recent entries and favorites are stored as entry names in MacPass's preferences. Their contents are never stored.")
             }
             Section {
                 Toggle("Lock when the screen locks or the Mac sleeps", isOn: $lockOnScreenLock)
