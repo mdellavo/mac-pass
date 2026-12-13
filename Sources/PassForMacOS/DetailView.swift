@@ -122,6 +122,11 @@ struct FieldsView: View {
 
     var body: some View {
         Form {
+            if let status = entry.expiryStatus(), status.isExpired || status.isExpiringSoon {
+                Section {
+                    ExpiryBanner(status: status)
+                }
+            }
             Section {
                 LabeledContent("Password") {
                     HStack(spacing: 8) {
@@ -177,6 +182,10 @@ struct FieldRow: View {
             switch field.kind {
             case .otp:
                 OneTimeCodeRow(field: field)
+            case .tags:
+                TagList(tags: TagParser.split(field.value))
+            case .expiry:
+                ExpiryValue(field: field)
             case _ where field.isSensitive:
                 SecretValue(value: field.value, revealKey: RevealKey.field(field.id), copyLabel: field.displayName)
             case .url:
@@ -203,6 +212,69 @@ struct FieldRow: View {
         guard let url = URL(string: candidate), let scheme = url.scheme?.lowercased(),
               ["http", "https"].contains(scheme), url.host != nil else { return nil }
         return url
+    }
+}
+
+/// Tags as small capsules.
+struct TagList: View {
+    let tags: [String]
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Array(tags.enumerated()), id: \.offset) { _, tag in
+                Text(tag)
+                    .font(.callout)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(.tint.opacity(0.15), in: Capsule())
+                    .foregroundStyle(.tint)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Tags: \(tags.joined(separator: ", "))")
+    }
+}
+
+/// The expiry date with how long is left, colored when expired or close.
+struct ExpiryValue: View {
+    let field: PassEntry.Field
+
+    var body: some View {
+        if let date = ExpiryDate.parse(field.value) {
+            let status = ExpiryStatus(expiry: date, now: .now)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(date, format: .dateTime.year().month().day())
+                Text(status.summary)
+                    .font(.caption)
+                    .foregroundStyle(status.color)
+            }
+        } else {
+            Text(field.value).textSelection(.enabled)
+        }
+    }
+}
+
+struct ExpiryBanner: View {
+    let status: ExpiryStatus
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(status.isExpired ? "This password has expired" : "This password expires soon")
+                    .fontWeight(.semibold)
+                Text(status.summary).foregroundStyle(.secondary)
+            }
+        } icon: {
+            Image(systemName: status.isExpired ? "exclamationmark.octagon.fill" : "clock.badge.exclamationmark.fill")
+                .foregroundStyle(status.color)
+        }
+    }
+}
+
+extension ExpiryStatus {
+    var color: Color {
+        if isExpired { return .red }
+        return isExpiringSoon ? .orange : .secondary
     }
 }
 

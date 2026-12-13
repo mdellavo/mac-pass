@@ -5,7 +5,7 @@ import Foundation
 /// an `otpauth://` line is a one-time-code secret, and everything else is notes.
 public struct PassEntry: Sendable, Equatable {
     public struct Field: Identifiable, Sendable, Equatable {
-        public enum Kind: Sendable, Equatable { case username, email, url, otp, secret, text }
+        public enum Kind: Sendable, Equatable { case username, email, url, otp, secret, tags, expiry, text }
 
         /// Position among the entry's fields (keys can repeat, so they cannot be the id).
         public let id: Int
@@ -114,6 +114,8 @@ public enum EntryParser {
         if ["email", "e-mail", "mail"].contains(k) { return .email }
         if ["url", "website", "site", "web", "link", "uri", "address"].contains(k) { return .url }
         if ["otp", "totp", "otpauth"].contains(k) { return .otp }
+        if PassEntry.tagKeys.contains(k) { return .tags }
+        if PassEntry.expiryKeys.contains(k) { return .expiry }
         let secretHints = ["pass", "pin", "secret", "token", "key", "cvv", "cvc", "answer", "recovery", "seed", "phrase"]
         if secretHints.contains(where: { k.contains($0) }) { return .secret }
         return .text
