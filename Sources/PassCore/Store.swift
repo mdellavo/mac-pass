@@ -161,23 +161,3 @@ public struct GPGIDFile: Sendable, Equatable {
     public let folderPath: String
     public let recipients: [String]
 }
-
-/// Name search. Every whitespace-separated term must appear in the entry path.
-public enum StoreSearch {
-    public static func filter(_ entries: [StoreNode], query: String) -> [StoreNode] {
-        let terms = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !terms.isEmpty else { return [] }
-        let matches = entries.filter { entry in
-            let haystack = entry.path.lowercased()
-            return terms.allSatisfy { haystack.contains($0) }
-        }
-        // Entries whose own name starts with the first term come first.
-        let first = terms[0]
-        return matches.enumerated().sorted { a, b in
-            let aPrefix = a.element.name.lowercased().hasPrefix(first)
-            let bPrefix = b.element.name.lowercased().hasPrefix(first)
-            if aPrefix != bPrefix { return aPrefix }
-            return a.offset < b.offset
-        }.map(\.element)
-    }
-}

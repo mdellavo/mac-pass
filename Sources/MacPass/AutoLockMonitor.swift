@@ -44,7 +44,9 @@ final class AutoLockMonitor {
     }
 
     private func lockIfNeeded(_ reason: LockReason) {
-        guard let model, model.hasDecryptedContent || model.clipboard.ownsContents else { return }
+        guard let model,
+              model.hasDecryptedContent || model.clipboard.ownsContents || model.contentSearch != .idle
+        else { return }
         model.lock(reason)
     }
 }

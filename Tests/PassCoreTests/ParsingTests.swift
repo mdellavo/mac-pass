@@ -99,16 +99,6 @@ import Testing
             #expect(throws: PassError.self) { try StorePaths.fileURL(forEntry: bad, in: root) }
         }
     }
-
-    @Test func search() {
-        let entries = ["web/github", "work/git-server", "web/gitlab", "banks/acme"].map {
-            StoreNode(kind: .entry, name: String($0.split(separator: "/").last!), path: $0, children: nil, entryCount: 1)
-        }
-        #expect(StoreSearch.filter(entries, query: "git").map(\.path) == ["web/github", "work/git-server", "web/gitlab"])
-        #expect(StoreSearch.filter(entries, query: "web GIT").map(\.path) == ["web/github", "web/gitlab"])
-        #expect(StoreSearch.filter(entries, query: "acme").map(\.path) == ["banks/acme"])
-        #expect(StoreSearch.filter(entries, query: "  ").isEmpty)
-    }
 }
 
 @Suite struct DiagnosticsParsingTests {

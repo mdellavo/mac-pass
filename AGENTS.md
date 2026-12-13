@@ -50,6 +50,9 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   and auto-clears.
 - **Reveal state lives in `AppModel.revealed`** (keys in `RevealKey`), not in view `@State`, so lock,
   selection change, app deactivation and the auto-hide timer can all reset it.
+- **Content search never looks at the password line, sensitive fields or OTP secrets**
+  (`ContentSearch.matches`). Otherwise a search could reveal which entries share a password.
+  Its results hold decrypted snippets, so they are cleared on lock and on every query change.
 - **Leave ⌘C alone** so it still copies selected text. Entry shortcuts use ⇧⌘C and ⌥⌘C.
 
 ## Conventions
@@ -66,7 +69,7 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 
 - M0 (scaffold, setup checks) and M1 (tree, decrypt, detail and raw view): done.
 - M2 (SecureClipboard, Entry menu shortcuts, lock on demand, screen lock, sleep or idle, Security settings): done.
-- M3: fuzzy search, opt-in content search, store file watching.
+- M3 (`FuzzyMatcher` / `StoreSearch`, opt-in `ContentSearch`, FSEvents `StoreWatcher`): done.
 - M4: menu bar panel, dock toggle, launch at login, global Quick Access hotkey.
 - M5: TOTP, Large Type and QR code, favorites and recents, metadata and git status, Developer ID signing,
   notarization, Homebrew cask.

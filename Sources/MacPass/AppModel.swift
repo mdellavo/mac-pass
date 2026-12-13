@@ -64,6 +64,13 @@ enum DetailState {
     case locked(StoreNode, LockReason)
 }
 
+/// Progress of the opt-in search inside entries.
+enum ContentSearchState: Equatable {
+    case idle
+    case running(done: Int, total: Int)
+    case finished(results: [ContentSearchResult], failures: Int)
+}
+
 /// The "copied" banner.
 struct ClipboardNotice: Equatable {
     let id = UUID()
@@ -85,9 +92,13 @@ final class AppModel {
     /// Reveal keys (see `RevealKey`) currently showing their plain text.
     private(set) var revealed: Set<String> = []
     private(set) var clipboardNotice: ClipboardNotice?
+    /// Holds snippets of decrypted (non-secret) text, so it is cleared on lock and on every query change.
+    private(set) var contentSearch: ContentSearchState = .idle
 
     var selection: StoreNode.ID?
-    var searchText = ""
+    var searchText = "" {
+        didSet { if searchText != oldValue { cancelContentSearch() } }
+    }
     var showDiagnostics = false
     /// Show entries as raw text instead of fields. Remembered between launches.
     var showRawContents = UserDefaults.standard.bool(forKey: SettingsKey.showRawContents) {
@@ -101,6 +112,8 @@ final class AppModel {
     @ObservationIgnored private var didBootstrap = false
     @ObservationIgnored let clipboard = SecureClipboard()
     @ObservationIgnored private var autoLock: AutoLockMonitor?
+    @ObservationIgnored private var watcher: StoreWatcher?
+    @ObservationIgnored private var contentSearchTask: Task<Void, Never>?
 
     init() {
         UserDefaults.standard.register(defaults: SettingsKey.defaults)
@@ -112,7 +125,7 @@ final class AppModel {
     }
 
     var nodes: [StoreNode] { snapshot?.nodes ?? [] }
-    var searchResults: [StoreNode] { StoreSearch.filter(snapshot?.entries ?? [], query: searchText) }
+    var searchResults: [SearchResult] { StoreSearch.search(snapshot?.entries ?? [], query: searchText) }
     var hasSetupErrors: Bool { diagnostics.contains { $0.status == .error } }
 
     /// The open entry, if it decrypted to text.
@@ -134,6 +147,7 @@ final class AppModel {
         guard !didBootstrap else { return }
         didBootstrap = true
         autoLock = AutoLockMonitor(model: self)
+        watchStore()
         await reloadStore()
         await runDiagnostics()
         if hasSetupErrors { showDiagnostics = true }
@@ -144,6 +158,8 @@ final class AppModel {
         (configuration, backend) = Self.loadSettings()
         selection = nil
         clearDetail()
+        cancelContentSearch()
+        watchStore()
         Task {
             await reloadStore()
             await runDiagnostics()
@@ -169,6 +185,16 @@ final class AppModel {
             storeError = error.localizedDescription
             clearDetail()
         }
+    }
+
+    /// Rescans when files in the store change (pass in Terminal, git pull, sync tools).
+    private func watchStore() {
+        watcher?.stop()
+        let watcher = StoreWatcher(url: configuration.storeURL) { [weak self] in
+            Task { @MainActor in await self?.reloadStore() }
+        }
+        watcher.start()
+        self.watcher = watcher
     }
 
     func runDiagnostics() async {
@@ -232,6 +258,43 @@ final class AppModel {
         case .pass where configuration.tools.pass != nil: PassCLIDecryptor(configuration: configuration)
         default: GPGDecryptor(configuration: configuration)
         }
+    }
+
+    // MARK: Content search
+
+    /// Decrypts every entry to search non-secret fields and notes. Only started by the user.
+    func startContentSearch() {
+        guard let entries = snapshot?.entries, !entries.isEmpty,
+              !StoreSearch.terms(of: searchText).isEmpty else { return }
+        cancelContentSearch()
+        let query = searchText
+        let decryptor = makeDecryptor()
+        contentSearch = .running(done: 0, total: entries.count)
+        let onProgress: @Sendable (ContentSearch.Progress) -> Void = { [weak self] progress in
+            Task { @MainActor in self?.updateContentSearchProgress(progress) }
+        }
+        contentSearchTask = Task { [weak self] in
+            do {
+                let outcome = try await ContentSearch.run(entries: entries, query: query, decryptor: decryptor,
+                                                          onProgress: onProgress)
+                guard !Task.isCancelled else { return }
+                self?.contentSearch = .finished(results: outcome.results, failures: outcome.failures)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.contentSearch = .idle
+            }
+        }
+    }
+
+    private func updateContentSearchProgress(_ progress: ContentSearch.Progress) {
+        guard case .running = contentSearch else { return } // a late update after finishing or cancelling
+        contentSearch = .running(done: progress.done, total: progress.total)
+    }
+
+    func cancelContentSearch() {
+        contentSearchTask?.cancel()
+        contentSearchTask = nil
+        contentSearch = .idle
     }
 
     // MARK: Reveal
@@ -318,6 +381,7 @@ final class AppModel {
         decryptTask?.cancel()
         decryptTask = nil
         concealAll()
+        cancelContentSearch()
         switch detail {
         case .loaded(let node, _), .loading(let node):
             detail = .locked(node, reason)

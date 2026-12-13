@@ -20,12 +20,14 @@ the command line keeps working alongside the app.
 - Lock (⌘L) clears decrypted contents. It also happens automatically when the screen locks, the Mac
   sleeps, or after a period of inactivity. Locking can optionally make gpg-agent forget cached passphrases.
 - Security settings: clipboard timeout, auto-hide for revealed secrets, hidden notes, lock triggers
-- Name search
+- Fuzzy name search with matched characters in bold (`gh` finds `web/github`, `gc` finds `GoogleCloud`)
+- Opt-in search inside entries: usernames, URLs, other plain fields and notes. Never passwords or secret fields.
+- The tree reloads by itself when the store changes on disk (`pass insert`, `git pull`, sync tools)
 - Each folder shows who its entries are encrypted to (`.gpg-id`)
 - Setup check for gpg, pass, pinentry, secret keys and the store, with commands to fix problems
 - Decrypts with `pass show`, or with `gpg` directly
 
-Planned: fuzzy search, a menu bar panel and global hotkey, TOTP codes,
+Planned: a menu bar panel and global hotkey, TOTP codes,
 Auto-Type and more. See [AGENTS.md](AGENTS.md#roadmap).
 
 ## Requirements
