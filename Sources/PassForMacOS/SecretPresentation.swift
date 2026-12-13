@@ -169,6 +169,7 @@ struct QRCodeImage: View {
 // MARK: - Entry details
 
 struct EntryDetailsSection: View {
+    @Environment(AppModel.self) private var model
     let metadata: EntryMetadata
 
     var body: some View {
@@ -185,6 +186,12 @@ struct EntryDetailsSection: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                }
+            }
+            if model.entryHistory.count > 1 {
+                LabeledContent("History") {
+                    Button("\(model.entryHistory.count) Versions…") { model.showHistory = true }
+                        .help("Show earlier versions from git (⇧⌘H)")
                 }
             }
             if let recipients = metadata.recipients {

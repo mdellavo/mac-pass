@@ -78,9 +78,8 @@ struct EntryView: View {
                 RawContentView(entry: entry)
             case .text(let entry):
                 FieldsView(entry: entry)
-            case .binary(let byteCount):
-                ContentUnavailableView("Binary Entry", systemImage: "doc.zipper",
-                                       description: Text("This entry holds \(byteCount.formatted(.byteCount(style: .file))) of non-text data. Previews come in a later version."))
+            case .binary(let binary):
+                BinaryEntryView(content: binary)
             }
         }
         .navigationTitle(node.name)

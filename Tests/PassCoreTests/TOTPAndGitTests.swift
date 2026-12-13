@@ -109,3 +109,33 @@ import Testing
         #expect(await GitInfo.lastCommit(forEntry: "untracked", configuration: config) == nil)
     }
 }
+
+@Suite struct EntryHistoryTests {
+    @Test func parsesLogFollowingRenamesAndSkippingDeletes() {
+        let h1 = String(repeating: "a", count: 40), h2 = String(repeating: "b", count: 40), h3 = String(repeating: "c", count: 40)
+        let log = "\u{1e}\(h1)\0aaaaaaa\0Ann\02026-12-01T10:00:00+00:00\0Rename web/a to web/b.\n\nR100\tweb/a.gpg\tweb/b.gpg\n"
+            + "\u{1e}\(h2)\0bbbbbbb\0Bob\02026-11-01T10:00:00+00:00\0Remove web/a\n\nD\tweb/a.gpg\n"
+            + "\u{1e}\(h3)\0ccccccc\0Ann\02026-10-01T10:00:00+00:00\0Add given password for web/a to store.\n\nA\tweb/a.gpg\n"
+            + "\u{1e}nothex\0x\0x\02026-10-01T10:00:00+00:00\0bad\n\nA\tweb/a.gpg\n"
+        let versions = EntryHistory.parseLog(log)
+        #expect(versions.map(\.shortHash) == ["aaaaaaa", "ccccccc"])
+        #expect(versions.map(\.entryName) == ["web/b", "web/a"])
+        #expect(versions.first?.author == "Ann")
+    }
+
+    @Test func readsPassRenameMessages() {
+        #expect(EntryHistory.renameSource(subject: "Rename web/a to web/b.", target: "web/b") == "web/a")
+        #expect(EntryHistory.renameSource(subject: "Copy a b to c to d.", target: "d") == "a b to c")
+        #expect(EntryHistory.renameSource(subject: "Rename web/a to web/b.", target: "web/c") == nil)
+        #expect(EntryHistory.renameSource(subject: "Edit password for web/b using vim.", target: "web/b") == nil)
+    }
+
+    @Test func changesNameFieldsWithoutValues() {
+        let old = EntryParser.parse(text: "pw1\nuser: a\npin: 1\nnote")
+        let new = EntryParser.parse(text: "pw1\nuser: b\nurl: x.com\nnote")
+        let changes = EntryChanges.between(old: old, new: new)
+        #expect(!changes.passwordChanged && !changes.notesChanged)
+        #expect(changes.added == ["URL"] && changes.removed == ["PIN"] && changes.changed == ["User"])
+        #expect(EntryChanges.between(old: old, new: old).isEmpty)
+    }
+}

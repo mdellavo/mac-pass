@@ -25,6 +25,33 @@ struct IntegrationTests {
         #expect(snapshot.entries.map(\.path) == ["web/example"])
     }
 
+    /// Old versions come from git history and are decrypted through a pipe, following renames.
+    @Test(.enabled(if: ToolLocator.locate().git != nil))
+    func historyDecryptsOldVersions() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        try await sandbox.pass(["git", "init"])
+        try await sandbox.pass(["git", "config", "user.name", "Tester"])
+        try await sandbox.pass(["git", "config", "user.email", "tester@pass-macos.invalid"])
+        try await sandbox.pass(["git", "config", "commit.gpgsign", "false"])
+
+        try await sandbox.insert("web/site", "first\nuser: a\n")
+        try await sandbox.insert("web/site", "second\nuser: a\nurl: example.com\n")
+        try await sandbox.pass(["mv", "web/site", "web/renamed"])
+
+        let versions = await EntryHistory.versions(forEntry: "web/renamed", configuration: sandbox.config)
+        #expect(versions.map(\.entryName) == ["web/renamed", "web/site", "web/site"])
+
+        let oldest = try #require(versions.last)
+        let data = try await EntryHistory.decrypt(oldest, configuration: sandbox.config)
+        guard case .text(let old) = EntryParser.parse(data) else { Issue.record("expected text"); return }
+        #expect(old.password == "first")
+
+        let current = EntryParser.parse(text: "second\nuser: a\nurl: example.com\n")
+        let changes = EntryChanges.between(old: old, new: current)
+        #expect(changes.passwordChanged && changes.added == ["URL"] && changes.changed.isEmpty)
+    }
+
     @Test func missingEntry() async throws {
         let sandbox = try await TestSandbox.make()
         defer { sandbox.tearDown() }

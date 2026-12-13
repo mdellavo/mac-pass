@@ -48,16 +48,27 @@ public struct PassEntry: Sendable, Equatable {
 
 public enum DecryptedContent: Sendable, Equatable {
     case text(PassEntry)
-    /// Not UTF-8 text (`pass` can store any file). Bytes are not kept.
-    case binary(byteCount: Int)
+    /// Not text (`pass` can store any file, e.g. with `pass insert -m < file`). The bytes are
+    /// kept only for an in-memory preview and dropped with the rest of the detail.
+    case binary(BinaryContent)
 }
 
 public enum EntryParser {
     public static func parse(_ data: Data) -> DecryptedContent {
-        guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {
-            return .binary(byteCount: data.count)
+        if let text = decodeText(data) { return .text(parse(text: text)) }
+        return .binary(BinaryContent(data: data))
+    }
+
+    /// UTF-8 (a byte-order mark is dropped, so it does not end up in the password), or UTF-16
+    /// with a byte-order mark. Anything with other NUL bytes is binary.
+    static func decodeText(_ data: Data) -> String? {
+        let bytes = [UInt8](data.prefix(3))
+        if bytes.starts(with: [0xFF, 0xFE]) || bytes.starts(with: [0xFE, 0xFF]) {
+            return String(data: data, encoding: .utf16)
         }
-        return .text(parse(text: text))
+        guard !data.contains(0) else { return nil }
+        let body = bytes == [0xEF, 0xBB, 0xBF] ? data.dropFirst(3) : data
+        return String(data: body, encoding: .utf8)
     }
 
     public static func parse(text: String) -> PassEntry {

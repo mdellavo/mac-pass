@@ -39,6 +39,9 @@ struct ContentView: View {
         .sheet(isPresented: $model.showDiagnostics) {
             DiagnosticsView()
         }
+        .sheet(isPresented: $model.showHistory) {
+            HistorySheet()
+        }
         .sheet(item: $model.presentedSecret) { secret in
             LargeTypeSheet(secret: secret)
         }

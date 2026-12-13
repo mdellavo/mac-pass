@@ -45,7 +45,9 @@ import Testing
     }
 
     @Test func binaryContent() {
-        #expect(EntryParser.parse(Data([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff])) == .binary(byteCount: 6))
+        let zip = Data([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff])
+        #expect(EntryParser.parse(zip) == .binary(BinaryContent(data: zip)))
+        #expect(BinaryContent(data: zip).format == .archive("ZIP"))
     }
 
     @Test func emptyEntry() {
@@ -147,5 +149,30 @@ import Testing
     @Test func emptyPasswordLineIsNotMasked() {
         #expect(EntryParser.parse(text: "\nlogin: a").maskedRaw == "\nlogin: a")
         #expect(EntryParser.parse(text: "").maskedRaw == "")
+    }
+}
+
+@Suite struct BinaryContentTests {
+    @Test func recognisesFormats() {
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13])
+        #expect(BinaryContent(data: png).format == .image("PNG"))
+        #expect(BinaryContent(data: Data([0xFF, 0xD8, 0xFF, 0xE0, 0])).format == .image("JPEG"))
+        #expect(BinaryContent(data: Data("%PDF-1.7\n".utf8) + Data([0])).format == .pdf)
+        let heic = Data([0, 0, 0, 0x18]) + Data("ftypheic".utf8) + Data([0, 0, 0, 0])
+        #expect(BinaryContent(data: heic).format == .image("HEIC"))
+        #expect(BinaryContent(data: Data([1, 2, 0, 4])).format == .unknown)
+        #expect(BinaryContent(data: Data()).format == .unknown)
+    }
+
+    @Test func decodesByteOrderMarks() {
+        var utf16 = Data([0xFF, 0xFE])
+        utf16.append("pw\nuser: a".data(using: .utf16LittleEndian)!)
+        guard case .text(let entry) = EntryParser.parse(utf16) else { Issue.record("expected text"); return }
+        #expect(entry.password == "pw" && entry.username?.value == "a")
+
+        guard case .text(let bom) = EntryParser.parse(Data([0xEF, 0xBB, 0xBF]) + Data("secret\n".utf8)) else {
+            Issue.record("expected text"); return
+        }
+        #expect(bom.password == "secret")
     }
 }

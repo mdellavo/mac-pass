@@ -53,6 +53,8 @@ enum RevealKey {
     static let password = "password"
     static let notes = "notes"
     static let raw = "raw"
+    static let history = "history"
+    static let attachment = "attachment"
     static func field(_ id: Int) -> String { "field-\(id)" }
 }
 
@@ -92,6 +94,19 @@ struct PresentedSecret: Identifiable {
     let label: String
     let value: String
     var mode: Mode
+}
+
+/// An older version of the open entry, decrypted on request in the History sheet.
+enum HistoryVersionState {
+    case loading(EntryHistory.Version)
+    case loaded(EntryHistory.Version, DecryptedContent)
+    case failed(EntryHistory.Version, PassError)
+
+    var version: EntryHistory.Version {
+        switch self {
+        case .loading(let v), .loaded(let v, _), .failed(let v, _): v
+        }
+    }
 }
 
 /// Non-secret details about the open entry.
@@ -134,6 +149,14 @@ final class AppModel {
         didSet { UserDefaults.standard.set(recents, forKey: SettingsKey.recents) }
     }
     private(set) var entryMetadata: EntryMetadata?
+    /// Git versions of the open entry (commit details only, nothing decrypted).
+    private(set) var entryHistory: [EntryHistory.Version] = []
+    /// The old version shown in the History sheet. Holds decrypted content, so it is cleared
+    /// with the selection and on lock.
+    private(set) var historyVersion: HistoryVersionState?
+    var showHistory = false {
+        didSet { if !showHistory { clearHistoryVersion() } }
+    }
     private(set) var gitStatus: GitInfo.Status?
     var presentedSecret: PresentedSecret?
     /// Folder ids expanded in the sidebar tree.
@@ -157,6 +180,7 @@ final class AppModel {
 
     @ObservationIgnored private var nodeIndex: [String: StoreNode] = [:]
     @ObservationIgnored private var decryptTask: Task<Void, Never>?
+    @ObservationIgnored private var historyTask: Task<Void, Never>?
     @ObservationIgnored private var revealTimers: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
     @ObservationIgnored private var didBootstrap = false
@@ -277,6 +301,9 @@ final class AppModel {
         decryptTask = nil
         concealAll()
         entryMetadata = nil
+        entryHistory = []
+        showHistory = false
+        clearHistoryVersion()
         guard let selection, let node = nodeIndex[selection] else {
             detail = .empty
             return
@@ -325,6 +352,40 @@ final class AppModel {
         let recipients = StorePaths.recipients(forFolder: node.parentPath, in: configuration.storeURL)
         guard selection == node.id else { return }
         entryMetadata = EntryMetadata(path: node.path, modified: modified, lastCommit: commit, recipients: recipients)
+        let history = commit == nil ? [] : await EntryHistory.versions(forEntry: node.path, configuration: configuration)
+        guard selection == node.id else { return }
+        entryHistory = history
+    }
+
+    // MARK: History
+
+    /// Decrypts the entry as it was at `version` (gpg reads it from `git show` through a pipe).
+    func selectHistoryVersion(_ version: EntryHistory.Version) {
+        historyTask?.cancel()
+        conceal(RevealKey.history)
+        historyVersion = .loading(version)
+        let configuration = configuration
+        historyTask = Task { [weak self] in
+            do {
+                let data = try await EntryHistory.decrypt(version, configuration: configuration)
+                guard !Task.isCancelled else { return }
+                self?.historyVersion = .loaded(version, EntryParser.parse(data))
+            } catch is CancellationError {
+            } catch let error as PassError {
+                guard !Task.isCancelled else { return }
+                self?.historyVersion = .failed(version, error)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.historyVersion = .failed(version, .commandFailed(status: -1, message: error.localizedDescription))
+            }
+        }
+    }
+
+    private func clearHistoryVersion() {
+        historyTask?.cancel()
+        historyTask = nil
+        historyVersion = nil
+        if revealed.contains(RevealKey.history) { conceal(RevealKey.history) }
     }
 
     /// Drops decrypted content from the model.
@@ -505,7 +566,8 @@ final class AppModel {
 
     // MARK: Clipboard
 
-    func copy(_ value: String, label: String) {
+    /// Copies through `SecureClipboard`. `sensitive` marks passwords and secret fields.
+    func copy(_ value: String, label: String, sensitive: Bool = false) {
         let seconds = UserDefaults.standard.integer(forKey: SettingsKey.clipboardClearSeconds)
         clipboard.copy(value, clearAfter: seconds > 0 ? .seconds(seconds) : nil)
 
@@ -615,6 +677,8 @@ final class AppModel {
         decryptTask = nil
         concealAll()
         cancelContentSearch()
+        showHistory = false
+        clearHistoryVersion()
         switch detail {
         case .loaded(let node, _), .loading(let node):
             detail = .locked(node, reason)

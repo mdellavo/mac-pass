@@ -74,15 +74,22 @@ public enum GitInfo {
         try? Date(text, strategy: .iso8601)
     }
 
-    private static func git(_ arguments: [String], configuration: PassConfiguration) async -> String? {
-        guard let git = configuration.tools.git else { return nil }
+    static func git(_ arguments: [String], configuration: PassConfiguration) async -> String? {
+        (try? await gitData(arguments, configuration: configuration)).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    /// Runs a read-only git command in the store and returns its output.
+    static func gitData(_ arguments: [String], configuration: PassConfiguration) async throws -> Data {
+        guard let git = configuration.tools.git else { throw PassError.toolMissing("git") }
         var env = configuration.processEnvironment()
         env["GIT_OPTIONAL_LOCKS"] = "0" // read-only: never take index.lock
         env["GIT_TERMINAL_PROMPT"] = "0"
-        guard let result = try? await ProcessRunner.run(
-            git, arguments: ["-C", configuration.storeURL.path] + arguments, environment: env),
-            result.status == 0
-        else { return nil }
-        return result.stdoutText
+        let result = try await ProcessRunner.run(
+            git, arguments: ["-C", configuration.storeURL.path] + arguments, environment: env)
+        guard result.status == 0 else {
+            throw PassError.commandFailed(status: result.status, message: result.stderrText
+                .split(whereSeparator: \.isNewline).last.map(String.init) ?? "")
+        }
+        return result.stdout
     }
 }

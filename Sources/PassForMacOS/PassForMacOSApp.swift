@@ -58,6 +58,9 @@ struct PassForMacOSApp: App {
                 Button("Show Password in Large Type") { model.presentPasswordInLargeType() }
                     .keyboardShortcut("l", modifiers: [.command, .option])
                     .disabled(model.currentEntry == nil)
+                Button("Show History…") { model.showHistory = true }
+                    .keyboardShortcut("h", modifiers: [.command, .shift])
+                    .disabled(model.entryHistory.count < 2)
                 Button(model.selectedEntryPath.map(model.isFavorite) == true ? "Remove from Favorites" : "Add to Favorites") {
                     if let path = model.selectedEntryPath { model.toggleFavorite(path) }
                 }
