@@ -21,6 +21,11 @@ struct ContentView: View {
                     .foregroundStyle(.orange)
                     .help("Some setup checks failed")
                 }
+                Button { model.lock(.manual) } label: {
+                    Label("Lock", systemImage: "lock")
+                }
+                .help("Clear decrypted contents (⌘L)")
+                .disabled(!model.hasDecryptedContent)
                 Button { Task { await model.reloadStore() } } label: {
                     Label("Reload", systemImage: "arrow.clockwise")
                 }

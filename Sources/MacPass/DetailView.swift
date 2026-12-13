@@ -5,6 +5,18 @@ struct DetailView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        content
+            .overlay(alignment: .bottom) {
+                if let notice = model.clipboardNotice {
+                    ClipboardBanner(notice: notice)
+                        .padding(.bottom, 16)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.snappy, value: model.clipboardNotice)
+    }
+
+    @ViewBuilder private var content: some View {
         switch model.detail {
         case .empty:
             ContentUnavailableView("No Selection", systemImage: "key",
@@ -34,9 +46,19 @@ struct DetailView: View {
                 }
             }
             .navigationTitle(node.name)
+        case .locked(let node, let reason):
+            ContentUnavailableView {
+                Label("Locked", systemImage: "lock.fill")
+            } description: {
+                Text(reason.message)
+                Text("Decrypted contents were cleared.")
+            } actions: {
+                Button("Decrypt Again") { model.retry() }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .navigationTitle(node.name)
         case .loaded(let node, let content):
             EntryView(node: node, content: content)
-                .id(node.id) // fresh reveal state for each entry
         }
     }
 }
@@ -74,18 +96,28 @@ struct EntryView: View {
                     .labelStyle(.titleOnly)
                     .help("Show fields or the raw decrypted text (⌥⌘U)")
                 }
+                ToolbarItem {
+                    Button { model.copyPassword() } label: {
+                        Label("Copy Password", systemImage: "key.horizontal")
+                    }
+                    .help("Copy password (⇧⌘C)")
+                }
             }
         }
     }
 }
 
 struct FieldsView: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage(SettingsKey.hideNotes) private var hideNotes = false
     let entry: PassEntry
 
     var body: some View {
         Form {
             Section {
-                LabeledContent("Password") { SecretValue(value: entry.password) }
+                LabeledContent("Password") {
+                    SecretValue(value: entry.password, revealKey: RevealKey.password, copyLabel: "Password")
+                }
             }
             if !entry.fields.isEmpty {
                 Section("Fields") {
@@ -93,10 +125,21 @@ struct FieldsView: View {
                 }
             }
             if !entry.notes.isEmpty {
-                Section("Notes") {
-                    Text(entry.notes)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                Section {
+                    if hideNotes && !model.isRevealed(RevealKey.notes) {
+                        Text("Notes hidden").foregroundStyle(.secondary)
+                    } else {
+                        Text(entry.notes)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } header: {
+                    HStack {
+                        Text("Notes")
+                        Spacer()
+                        if hideNotes { RevealButton(revealKey: RevealKey.notes) }
+                        CopyButton(value: entry.notes, label: "Notes")
+                    }
                 }
             }
         }
@@ -104,14 +147,110 @@ struct FieldsView: View {
     }
 }
 
+struct FieldRow: View {
+    let field: PassEntry.Field
+
+    var body: some View {
+        LabeledContent(field.key.capitalized) {
+            switch field.kind {
+            case .otp:
+                // TOTP codes arrive in M5. The secret itself is never displayed.
+                Text("One-time code set up")
+                    .foregroundStyle(.secondary)
+            case _ where field.isSensitive:
+                SecretValue(value: field.value, revealKey: RevealKey.field(field.id), copyLabel: field.key.capitalized)
+            case .url:
+                HStack(spacing: 8) {
+                    if let url = Self.webURL(field.value) {
+                        Link(field.value, destination: url)
+                    } else {
+                        Text(field.value).textSelection(.enabled)
+                    }
+                    CopyButton(value: field.value, label: field.key.capitalized)
+                }
+            default:
+                HStack(spacing: 8) {
+                    Text(field.value).textSelection(.enabled)
+                    CopyButton(value: field.value, label: field.key.capitalized)
+                }
+            }
+        }
+    }
+
+    /// Only http(s) links are made clickable; a bare domain gets https.
+    static func webURL(_ value: String) -> URL? {
+        let candidate = value.contains("://") ? value : "https://" + value
+        guard let url = URL(string: candidate), let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme), url.host != nil else { return nil }
+        return url
+    }
+}
+
+/// A value shown as fixed-length dots until revealed, with reveal and copy buttons.
+/// Reveal state lives in the model, which hides it again after a delay, on selection
+/// change, when the app loses focus, and on lock.
+struct SecretValue: View {
+    @Environment(AppModel.self) private var model
+    let value: String
+    let revealKey: String
+    let copyLabel: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if model.isRevealed(revealKey) {
+                Text(value.isEmpty ? "(empty)" : value)
+                    .font(.body.monospaced())
+                    .textSelection(.enabled)
+            } else {
+                Text(PassEntry.mask)
+                    .font(.body.monospaced())
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Hidden")
+            }
+            RevealButton(revealKey: revealKey)
+            CopyButton(value: value, label: copyLabel)
+        }
+    }
+}
+
+struct RevealButton: View {
+    @Environment(AppModel.self) private var model
+    let revealKey: String
+
+    var body: some View {
+        let revealed = model.isRevealed(revealKey)
+        Button { model.toggleReveal(revealKey) } label: {
+            Image(systemName: revealed ? "eye.slash" : "eye")
+        }
+        .buttonStyle(.borderless)
+        .help(revealed ? "Hide" : "Reveal")
+        .accessibilityLabel(revealed ? "Hide" : "Reveal")
+    }
+}
+
+struct CopyButton: View {
+    @Environment(AppModel.self) private var model
+    let value: String
+    let label: String
+
+    var body: some View {
+        Button { model.copy(value, label: label) } label: {
+            Image(systemName: "doc.on.doc")
+        }
+        .buttonStyle(.borderless)
+        .help("Copy \(label)")
+        .accessibilityLabel("Copy \(label)")
+    }
+}
+
 /// The decrypted text exactly as stored. The password line and secret fields stay masked
-/// until "Reveal All", and are masked again when the app loses focus.
+/// until "Reveal All".
 struct RawContentView: View {
     @Environment(AppModel.self) private var model
     let entry: PassEntry
-    @State private var revealed = false
 
     var body: some View {
+        let revealed = model.isRevealed(RevealKey.raw)
         ScrollView {
             Text(revealed ? entry.raw : entry.maskedRaw)
                 .font(.body.monospaced())
@@ -126,7 +265,7 @@ struct RawContentView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button { revealed.toggle() } label: {
+                Button { model.toggleReveal(RevealKey.raw) } label: {
                     Label(revealed ? "Hide" : "Reveal All", systemImage: revealed ? "eye.slash" : "eye")
                 }
             }
@@ -134,77 +273,34 @@ struct RawContentView: View {
             .padding(.vertical, 8)
             .background(.bar)
         }
-        .onChange(of: model.concealGeneration) { revealed = false }
     }
 }
 
-struct FieldRow: View {
-    let field: PassEntry.Field
-
-    var body: some View {
-        LabeledContent(field.key.capitalized) {
-            switch field.kind {
-            case .otp:
-                // TOTP codes arrive in M5. The secret itself is never displayed.
-                Text("One-time code set up")
-                    .foregroundStyle(.secondary)
-            case .url:
-                if let url = Self.webURL(field.value) {
-                    Link(field.value, destination: url)
-                } else {
-                    PlainValue(value: field.value)
-                }
-            case _ where field.isSensitive:
-                SecretValue(value: field.value)
-            default:
-                PlainValue(value: field.value)
-            }
-        }
-    }
-
-    /// Only http(s) links are made clickable; a bare domain gets https.
-    static func webURL(_ value: String) -> URL? {
-        let candidate = value.contains("://") ? value : "https://" + value
-        guard let url = URL(string: candidate), let scheme = url.scheme?.lowercased(),
-              ["http", "https"].contains(scheme), url.host != nil else { return nil }
-        return url
-    }
-}
-
-struct PlainValue: View {
-    let value: String
-    var body: some View {
-        Text(value).textSelection(.enabled)
-    }
-}
-
-/// A value shown as dots until revealed. The dot count is fixed so it does not leak the length.
-/// Hides again when the app loses focus.
-struct SecretValue: View {
+/// "Password copied · clears in 42s".
+struct ClipboardBanner: View {
     @Environment(AppModel.self) private var model
-    let value: String
-    @State private var revealed = false
+    let notice: ClipboardNotice
 
     var body: some View {
-        HStack(spacing: 8) {
-            if revealed {
-                Text(value.isEmpty ? "(empty)" : value)
-                    .font(.body.monospaced())
-                    .textSelection(.enabled)
+        HStack(spacing: 10) {
+            Image(systemName: "doc.on.clipboard")
+            if let clearsAt = notice.clearsAt {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let remaining = max(0, Int(clearsAt.timeIntervalSince(context.date).rounded(.up)))
+                    Text("\(notice.label) copied · clears in \(remaining)s")
+                        .monospacedDigit()
+                }
+                Button("Clear Now") { model.clearClipboard() }
+                    .buttonStyle(.borderless)
             } else {
-                Text(String(repeating: "•", count: 10))
-                    .font(.body.monospaced())
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Hidden")
+                Text("\(notice.label) copied")
             }
-            Button { revealed.toggle() } label: {
-                Image(systemName: revealed ? "eye.slash" : "eye")
-            }
-            .buttonStyle(.borderless)
-            .help(revealed ? "Hide" : "Reveal")
-            .accessibilityLabel(revealed ? "Hide" : "Reveal")
         }
-        .onChange(of: model.concealGeneration) { revealed = false }
+        .font(.callout)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.regularMaterial, in: Capsule())
+        .shadow(radius: 4, y: 2)
     }
 }
 

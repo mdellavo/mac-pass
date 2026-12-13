@@ -61,6 +61,65 @@ struct StatusIcon: View {
 }
 
 struct SettingsView: View {
+    var body: some View {
+        TabView {
+            GeneralSettingsView()
+                .tabItem { Label("General", systemImage: "gearshape") }
+            SecuritySettingsView()
+                .tabItem { Label("Security", systemImage: "lock") }
+        }
+        .frame(width: 540)
+    }
+}
+
+struct SecuritySettingsView: View {
+    @AppStorage(SettingsKey.clipboardClearSeconds) private var clipboardClearSeconds = 45
+    @AppStorage(SettingsKey.clearClipboardOnLock) private var clearClipboardOnLock = true
+    @AppStorage(SettingsKey.revealHideSeconds) private var revealHideSeconds = 30
+    @AppStorage(SettingsKey.hideNotes) private var hideNotes = false
+    @AppStorage(SettingsKey.lockOnScreenLock) private var lockOnScreenLock = true
+    @AppStorage(SettingsKey.idleLockMinutes) private var idleLockMinutes = 5
+    @AppStorage(SettingsKey.clearAgentOnLock) private var clearAgentOnLock = false
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Clear clipboard after", selection: $clipboardClearSeconds) {
+                    ForEach([10, 20, 45, 90], id: \.self) { Text("\($0) seconds").tag($0) }
+                    Text("Never").tag(0)
+                }
+                Toggle("Clear clipboard when MacPass locks", isOn: $clearClipboardOnLock)
+            } header: {
+                Text("Clipboard")
+            } footer: {
+                Text("Copies are marked so clipboard managers skip them, and they stay off Universal Clipboard. MacPass only clears the clipboard if it still holds what MacPass copied.")
+            }
+            Section("Revealing") {
+                Picker("Hide revealed secrets after", selection: $revealHideSeconds) {
+                    ForEach([10, 30, 60], id: \.self) { Text("\($0) seconds").tag($0) }
+                    Text("Never").tag(0)
+                }
+                Toggle("Hide notes until revealed", isOn: $hideNotes)
+            }
+            Section {
+                Toggle("Lock when the screen locks or the Mac sleeps", isOn: $lockOnScreenLock)
+                Picker("Lock after inactivity", selection: $idleLockMinutes) {
+                    ForEach([1, 5, 15, 60], id: \.self) { Text("\($0) minute\($0 == 1 ? "" : "s")").tag($0) }
+                    Text("Never").tag(0)
+                }
+                Toggle("Also forget GnuPG's cached passphrases", isOn: $clearAgentOnLock)
+            } header: {
+                Text("Locking")
+            } footer: {
+                Text("Locking clears decrypted contents from the window. Forgetting passphrases runs gpgconf --reload gpg-agent, which affects every app that uses GnuPG, including pass in Terminal.")
+            }
+        }
+        .formStyle(.grouped)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct GeneralSettingsView: View {
     @Environment(AppModel.self) private var model
     @AppStorage(SettingsKey.storePath) private var storePath = ""
     @AppStorage(SettingsKey.toolDirectory) private var toolDirectory = ""
@@ -90,7 +149,6 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520)
         .fixedSize(horizontal: false, vertical: true)
     }
 

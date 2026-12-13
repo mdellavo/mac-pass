@@ -29,6 +29,29 @@ struct MacPassApp: App {
                 Button("Reload Store") { Task { await model.reloadStore() } }
                     .keyboardShortcut("r")
             }
+            // ⌘C is left alone so it still copies selected text.
+            CommandMenu("Entry") {
+                Button("Copy Password") { model.copyPassword() }
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                    .disabled(model.currentEntry == nil)
+                Button("Copy Username") { model.copyUsername() }
+                    .keyboardShortcut("c", modifiers: [.command, .option])
+                    .disabled(model.currentEntry?.username == nil)
+                Button("Copy URL") { model.copyURL() }
+                    .disabled(model.currentEntry?.url == nil)
+                Divider()
+                Button(model.isRevealed(RevealKey.password) ? "Hide Password" : "Reveal Password") {
+                    model.toggleReveal(RevealKey.password)
+                }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .disabled(model.currentEntry == nil)
+                Button("Clear Clipboard") { model.clearClipboard() }
+                    .disabled(model.clipboardNotice == nil)
+                Divider()
+                Button("Lock") { model.lock(.manual) }
+                    .keyboardShortcut("l")
+                    .disabled(!model.hasDecryptedContent)
+            }
         }
 
         Settings {

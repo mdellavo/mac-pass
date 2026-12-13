@@ -39,14 +39,18 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - **Never pass secrets as process arguments.** Use stdin and stdout pipes (`ProcessRunner`).
 - **Never touch the user's real `~/.gnupg` or `~/.password-store` in tests.** Use `TestSandbox`.
 - **Never log, print or persist decrypted content.** Decrypted data lives only in `AppModel.detail`
-  and is dropped when the selection changes.
+  and is dropped when the selection changes or MacPass locks (`AppModel.lock`).
 - **Secrets are masked by default.** Use `SecretValue` (fields) or `maskedRaw` (raw view). Masks are a
   fixed length (`PassEntry.mask`) so they don't leak secret length. Reveals reset when the app
-  resigns active (`concealGeneration`).
+  resigns active (`AppModel.concealAll`).
 - **Entry paths go through `StorePaths.fileURL(forEntry:in:)`**, which rejects `..`, absolute and empty paths.
 - **The app never edits the user's config** (gpg-agent.conf and so on). Setup checks show a command to copy.
-- **Clipboard writes of secrets** (M2) must use the `org.nspasteboard.ConcealedType` and
-  `TransientType` markers and auto-clear.
+- **Copy through `AppModel.copy` / `SecureClipboard`**, never `NSPasteboard` directly, for anything
+  from an entry. It adds the concealed and transient markers, keeps copies off Universal Clipboard,
+  and auto-clears.
+- **Reveal state lives in `AppModel.revealed`** (keys in `RevealKey`), not in view `@State`, so lock,
+  selection change, app deactivation and the auto-hide timer can all reset it.
+- **Leave ⌘C alone** so it still copies selected text. Entry shortcuts use ⇧⌘C and ⌥⌘C.
 
 ## Conventions
 
@@ -61,7 +65,7 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 ## Roadmap
 
 - M0 (scaffold, setup checks) and M1 (tree, decrypt, detail and raw view): done.
-- M2: clipboard copy with auto-clear, keyboard shortcuts, lock and idle settings, privacy options.
+- M2 (SecureClipboard, Entry menu shortcuts, lock on demand, screen lock, sleep or idle, Security settings): done.
 - M3: fuzzy search, opt-in content search, store file watching.
 - M4: menu bar panel, dock toggle, launch at login, global Quick Access hotkey.
 - M5: TOTP, Large Type and QR code, favorites and recents, metadata and git status, Developer ID signing,
