@@ -168,6 +168,8 @@ struct GeneralSettingsView: View {
     @AppStorage(SettingsKey.storePath) private var storePath = ""
     @AppStorage(SettingsKey.toolDirectory) private var toolDirectory = ""
     @AppStorage(SettingsKey.backend) private var backend = DecryptBackend.pass.rawValue
+    @AppStorage(SettingsKey.autoTypeSequence) private var autoTypeSequence = AutoType.defaultSequence
+    @State private var autoTypeAllowed = AutoTyper.isAllowed
 
     var body: some View {
         Form {
@@ -205,6 +207,27 @@ struct GeneralSettingsView: View {
                 Text("App")
             } footer: {
                 Text("Quick Access opens a search panel over any app: ↩ copies the password, ⌥↩ the username. At least one of the menu bar and the Dock stays on.")
+            }
+            Section {
+                LabeledContent("Accessibility access") {
+                    if autoTypeAllowed {
+                        Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    } else {
+                        Button("Allow in System Settings…") {
+                            AutoTyper.requestPermission()
+                            AutoTyper.openAccessibilitySettings()
+                        }
+                    }
+                }
+                TextField("Default sequence", text: $autoTypeSequence, prompt: Text(AutoType.defaultSequence))
+                    .font(.body.monospaced())
+            } header: {
+                Text("Auto-Type")
+            } footer: {
+                Text("⇧⌘V (or ⇧↩ in Quick Access) types into the app you used last, and stops if you switch apps. Placeholders: {USERNAME} {PASSWORD} {TOTP} {URL} {S:field} {TAB} {ENTER} {DELAY 500}. An entry can set its own with an autotype: field.")
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                autoTypeAllowed = AutoTyper.isAllowed
             }
             Section("Password Store") {
                 HStack {

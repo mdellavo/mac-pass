@@ -102,6 +102,14 @@ struct EntryView: View {
                     .help("Copy password (⇧⌘C)")
                 }
                 ToolbarItem {
+                    Button { model.autoTypeCurrent() } label: {
+                        Label("Auto-Type", systemImage: "keyboard")
+                    }
+                    .help(model.autoTypeTargetName.map { "Type the username and password into \($0) (⇧⌘V)" }
+                          ?? "Auto-Type (⇧⌘V)")
+                    .disabled(model.autoTypeTarget == nil)
+                }
+                ToolbarItem {
                     let favorite = model.isFavorite(node.path)
                     Button { model.toggleFavorite(node.path) } label: {
                         Label(favorite ? "Remove from Favorites" : "Add to Favorites",

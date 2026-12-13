@@ -33,6 +33,7 @@ enum SettingsKey {
     static let rememberRecents = "rememberRecents"
     static let skipContentSearchConfirmation = "skipContentSearchConfirmation"
     static let requireAuthentication = "requireAuthentication"
+    static let autoTypeSequence = "autoTypeSequence"
 
     /// Defaults for settings read through UserDefaults. `@AppStorage` declarations repeat them.
     static var defaults: [String: Any] { [
@@ -48,6 +49,7 @@ enum SettingsKey {
         quickAccessHotKey: HotKeyPreset.shiftCommandSpace.rawValue,
         rememberRecents: true,
         requireAuthentication: AuthenticationRequirement.off.rawValue,
+        autoTypeSequence: AutoType.defaultSequence,
     ] }
 }
 
@@ -185,6 +187,10 @@ final class AppModel {
     var demoQuickQuery: String?
     /// A one-off error from an action that has no screen of its own (e.g. a context-menu copy).
     var actionError: String?
+    /// Title for `actionError`'s alert.
+    var actionErrorTitle = "Couldn’t Copy"
+    /// The app you were in before this one: where Auto-Type types.
+    private(set) var autoTypeTarget: NSRunningApplication?
 
     var selection: StoreNode.ID? {
         didSet { if selection != oldValue { selectionChanged() } }
@@ -226,6 +232,7 @@ final class AppModel {
     init() {
         UserDefaults.standard.register(defaults: SettingsKey.defaults)
         (configuration, backend) = Self.loadSettings()
+        trackAutoTypeTarget()
         clipboard.onRelease = { [weak self] in
             self?.noticeTask?.cancel()
             self?.clipboardNotice = nil
@@ -564,6 +571,74 @@ final class AppModel {
         whenAuthorized(.reveal, reason: "show a secret") { $0.reveal(key) }
     }
 
+    // MARK: Auto-Type
+
+    /// Remembers the last app you used other than this one, pinentry and the system's
+    /// authentication dialogs, as the place Auto-Type types into.
+    private func trackAutoTypeTarget() {
+        if let front = NSWorkspace.shared.frontmostApplication, Self.canAutoType(into: front) { autoTypeTarget = front }
+        NotificationCenter.default.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                                               object: NSWorkspace.shared, queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated {
+                if let app, Self.canAutoType(into: app) { self?.autoTypeTarget = app }
+            }
+        }
+    }
+
+    static func canAutoType(into app: NSRunningApplication) -> Bool {
+        guard app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              app.activationPolicy == .regular else { return false }
+        let id = app.bundleIdentifier?.lowercased() ?? ""
+        return !id.contains("pinentry") && !["com.apple.securityagent", "com.apple.coreautha",
+                                             "com.apple.localauthenticationuiagent", "com.apple.loginwindow"].contains(id)
+    }
+
+    var autoTypeTargetName: String? { autoTypeTarget?.localizedName }
+
+    /// Types the open entry's username and password (or its `autotype:` sequence) into the
+    /// previous app.
+    func autoTypeCurrent() {
+        guard let entry = currentEntry else { return }
+        let target = autoTypeTarget
+        whenAuthorized(.copy, reason: "type a password") { model in
+            Task { await model.runAutoType(entry, into: target) }
+        }
+    }
+
+    /// Quick Access: decrypts the entry, then types it into the app that was frontmost.
+    /// `beforeTyping` closes the panel once decryption has finished.
+    func quickAutoType(_ node: StoreNode, beforeTyping: () -> Void) async throws {
+        let target = autoTypeTarget
+        quickAccessBusy = true
+        defer { quickAccessBusy = false }
+        guard await authorize(.copy, reason: "type a password") else { throw CancellationError() }
+        let data = try await makeDecryptor().decrypt(entry: node.path)
+        guard case .text(let entry) = EntryParser.parse(data) else { throw QuickCopyError.binary }
+        _ = try autoTypeActions(entry) // report sequence problems in the panel, before closing it
+        noteUsed(node.path)
+        beforeTyping()
+        await runAutoType(entry, into: target)
+    }
+
+    private func autoTypeActions(_ entry: PassEntry) throws -> [AutoType.Action] {
+        let fallback = UserDefaults.standard.string(forKey: SettingsKey.autoTypeSequence) ?? AutoType.defaultSequence
+        return try AutoType.actions(for: entry, default: fallback.isEmpty ? AutoType.defaultSequence : fallback)
+    }
+
+    private func runAutoType(_ entry: PassEntry, into target: NSRunningApplication?) async {
+        do {
+            guard let target, !target.isTerminated else { throw AutoTyper.Failure.noTarget }
+            try await AutoTyper.perform(try autoTypeActions(entry), into: target)
+        } catch is CancellationError {
+        } catch {
+            NSSound.beep()
+            actionErrorTitle = "Couldn’t Auto-Type"
+            actionError = error.localizedDescription
+            showMainWindow()
+        }
+    }
+
     // MARK: Touch ID
 
     enum ProtectedAction { case reveal, copy }
@@ -602,6 +677,7 @@ final class AppModel {
             let context = LAContext()
             var error: NSError?
             guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+                actionErrorTitle = "Couldn’t Authenticate"
                 actionError = "Touch ID and password authentication aren’t available: \(error?.localizedDescription ?? "unknown error"). Turn off the Touch ID setting in Settings → Security to continue."
                 return false
             }
@@ -738,6 +814,7 @@ final class AppModel {
     func copyFromList(_ node: StoreNode, _ field: QuickCopyField) {
         Task {
             do { _ = try await quickCopy(node, field) } catch is CancellationError {} catch {
+                actionErrorTitle = "Couldn’t Copy"
                 actionError = error.localizedDescription
             }
         }

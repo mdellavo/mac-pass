@@ -44,6 +44,7 @@ struct QuickAccessView: View {
                     .onKeyPress(keys: [.return]) { press in
                         guard let node = currentNode else { return .handled }
                         if press.modifiers.contains(.command) { open(node) }
+                        else if press.modifiers.contains(.shift) { autoType(node) }
                         else if press.modifiers.contains(.option) { copy(node, .username) }
                         else if press.modifiers.contains(.control) { copy(node, .oneTimeCode) }
                         else { copy(node, .password) }
@@ -59,6 +60,7 @@ struct QuickAccessView: View {
                     QuickAccessRow(node: node,
                                    onCopyPassword: { copy(node, .password) },
                                    onCopyUsername: { copy(node, .username) },
+                                   onAutoType: { autoType(node) },
                                    onOpen: { open(node) })
                         .tag(node.id)
                         .id(node.id)
@@ -102,10 +104,10 @@ struct QuickAccessView: View {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 Text(text).lineLimit(2)
             case nil:
-                Text(showsFooter ? "↩ copy password · ⌘↩ open" : "↩ password · ⌥↩ username · ⌃↩ code · ⌘↩ open")
+                Text(showsFooter ? "↩ copy password · ⇧↩ type" : "↩ password · ⌥↩ username · ⌃↩ code · ⇧↩ type · ⌘↩ open")
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .help("↩ copies the password, ⌥↩ the username, ⌃↩ the one-time code; ⌘↩ opens the entry")
+                    .help("↩ copies the password, ⌥↩ the username, ⌃↩ the one-time code; ⇧↩ types the login into \(model.autoTypeTargetName ?? "the app you were using"); ⌘↩ opens the entry")
             }
             Spacer()
             if showsFooter {
@@ -159,6 +161,22 @@ struct QuickAccessView: View {
         }
     }
 
+    private func autoType(_ node: StoreNode) {
+        status = .working("Decrypting \(node.name)…")
+        Task {
+            do {
+                try await model.quickAutoType(node) {
+                    status = nil
+                    onDismiss()
+                }
+            } catch is CancellationError {
+                status = nil
+            } catch {
+                status = .failed(error.localizedDescription)
+            }
+        }
+    }
+
     private func open(_ node: StoreNode) {
         model.open(node.id)
         onDismiss()
@@ -169,6 +187,7 @@ struct QuickAccessRow: View {
     let node: StoreNode
     let onCopyPassword: () -> Void
     let onCopyUsername: () -> Void
+    let onAutoType: () -> Void
     let onOpen: () -> Void
     @State private var hovering = false
 
@@ -187,6 +206,8 @@ struct QuickAccessRow: View {
                     .help("Copy username (⌥↩)")
                 Button(action: onCopyPassword) { Image(systemName: "key.horizontal") }
                     .help("Copy password (↩)")
+                Button(action: onAutoType) { Image(systemName: "keyboard") }
+                    .help("Auto-Type (⇧↩)")
                 Button(action: onOpen) { Image(systemName: "arrow.up.forward.app") }
                     .help("Open in Pass for macOS (⌘↩)")
             }

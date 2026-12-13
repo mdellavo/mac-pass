@@ -45,7 +45,7 @@ struct ContentView: View {
         .sheet(item: $model.presentedSecret) { secret in
             LargeTypeSheet(secret: secret)
         }
-        .alert("Couldn’t Copy", isPresented: Binding(
+        .alert(model.actionErrorTitle, isPresented: Binding(
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } })) {
             Button("OK") {}
         } message: {
@@ -126,6 +126,15 @@ struct EntryContextMenu: ViewModifier {
                 Button("Copy Password") { model.copyFromList(node, .password) }
                 Button("Copy Username") { model.copyFromList(node, .username) }
                 Button("Copy One-Time Code") { model.copyFromList(node, .oneTimeCode) }
+                Button(model.autoTypeTargetName.map { "Auto-Type into \($0)" } ?? "Auto-Type") {
+                    Task {
+                        do { try await model.quickAutoType(node) {} } catch is CancellationError {} catch {
+                            model.actionErrorTitle = "Couldn’t Auto-Type"
+                            model.actionError = error.localizedDescription
+                        }
+                    }
+                }
+                .disabled(model.autoTypeTarget == nil)
                 Divider()
                 Button(model.isFavorite(node.path) ? "Remove from Favorites" : "Add to Favorites") {
                     model.toggleFavorite(node.path)

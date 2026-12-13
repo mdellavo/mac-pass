@@ -49,6 +49,9 @@ struct PassForMacOSApp: App {
                 Button("Copy One-Time Code") { model.copyOneTimeCode() }
                     .keyboardShortcut("c", modifiers: [.command, .control])
                     .disabled(model.currentTOTP == nil)
+                Button(model.autoTypeTargetName.map { "Auto-Type into \($0)" } ?? "Auto-Type") { model.autoTypeCurrent() }
+                    .keyboardShortcut("v", modifiers: [.command, .shift])
+                    .disabled(model.currentEntry == nil || model.autoTypeTarget == nil)
                 Divider()
                 Button(model.isRevealed(RevealKey.password) ? "Hide Password" : "Reveal Password") {
                     model.toggleReveal(RevealKey.password)
