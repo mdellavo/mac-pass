@@ -192,29 +192,51 @@ struct NodeRow: View {
 struct SearchResultsList: View {
     @Environment(AppModel.self) private var model
     @State private var confirmContentSearch = false
+    @AppStorage(SettingsKey.skipContentSearchConfirmation) private var skipConfirmation = false
 
     var body: some View {
         @Bindable var model = model
+        let query = model.searchQuery
         let nameResults = model.searchResults
         let nameIDs = Set(nameResults.map(\.id))
 
         List(selection: $model.selection) {
-            Section("Names") {
-                if nameResults.isEmpty {
-                    Text("No matching names").foregroundStyle(.secondary)
+            if !query.refused.isEmpty {
+                Section {
+                    Label {
+                        Text("Ignored: \(query.refused.joined(separator: ", ")). Passwords, secret fields and one-time codes can’t be searched, and is: takes expired, expiring, otp or tagged.")
+                            .font(.caption)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                    }
                 }
-                ForEach(nameResults) { SearchResultRow(result: $0) }
+            }
+            if query.needsContent {
+                Section("Filters") {
+                    Text("These filters look inside entries. Press Return or use the button below to decrypt and search.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Section("Names") {
+                    if nameResults.isEmpty {
+                        Text("No matching names").foregroundStyle(.secondary)
+                    }
+                    ForEach(nameResults) { SearchResultRow(result: $0) }
+                }
             }
 
             Section("Inside Entries") {
                 switch model.contentSearch {
                 case .idle:
-                    Button {
-                        confirmContentSearch = true
-                    } label: {
+                    Button(action: requestContentSearch) {
                         Label("Search inside \(model.snapshot?.entries.count ?? 0) entries…", systemImage: "doc.text.magnifyingglass")
                     }
                     .buttonStyle(.link)
+                    .disabled(query.isEmpty)
+                    Text("Filters: user: url: tag: folder: is:expired is:expiring is:otp, any field name, and - to exclude.")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
                 case .running(let done, let total):
                     VStack(alignment: .leading, spacing: 6) {
                         ProgressView(value: Double(done), total: Double(max(total, 1)))
@@ -241,11 +263,19 @@ struct SearchResultsList: View {
                 }
             }
         }
+        .onSubmit(of: .search) {
+            if query.needsContent, case .idle = model.contentSearch { requestContentSearch() }
+        }
         .confirmationDialog("Search inside all entries?", isPresented: $confirmContentSearch) {
             Button("Decrypt and Search") { model.startContentSearch() }
         } message: {
             Text("Pass for macOS will decrypt every entry to search usernames, URLs, other plain fields and notes. Passwords and secret fields are never searched. Results are cleared when you change the search or Pass for macOS locks.")
         }
+        .dialogSuppressionToggle("Don’t ask again", isSuppressed: $skipConfirmation)
+    }
+
+    private func requestContentSearch() {
+        if skipConfirmation { model.startContentSearch() } else { confirmContentSearch = true }
     }
 }
 

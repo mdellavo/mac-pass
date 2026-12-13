@@ -30,6 +30,7 @@ enum SettingsKey {
     static let favorites = "favorites"
     static let recents = "recents"
     static let rememberRecents = "rememberRecents"
+    static let skipContentSearchConfirmation = "skipContentSearchConfirmation"
 
     /// Defaults for settings read through UserDefaults. `@AppStorage` declarations repeat them.
     static var defaults: [String: Any] { [
@@ -184,7 +185,8 @@ final class AppModel {
     }
 
     var nodes: [StoreNode] { snapshot?.nodes ?? [] }
-    var searchResults: [SearchResult] { StoreSearch.search(snapshot?.entries ?? [], query: searchText) }
+    var searchQuery: SearchQuery { SearchQuery.parse(searchText) }
+    var searchResults: [SearchResult] { StoreSearch.search(snapshot?.entries ?? [], query: searchQuery) }
     var hasSetupErrors: Bool { diagnostics.contains { $0.status == .error } }
 
     /// The open entry, if it decrypted to text.
@@ -435,7 +437,7 @@ final class AppModel {
     /// Decrypts every entry to search non-secret fields and notes. Only started by the user.
     func startContentSearch() {
         guard let entries = snapshot?.entries, !entries.isEmpty,
-              !StoreSearch.terms(of: searchText).isEmpty else { return }
+              !searchQuery.isEmpty else { return }
         cancelContentSearch()
         let query = searchText
         let decryptor = makeDecryptor()

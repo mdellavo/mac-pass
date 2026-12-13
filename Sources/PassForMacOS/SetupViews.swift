@@ -86,6 +86,7 @@ struct SecuritySettingsView: View {
     @AppStorage(SettingsKey.idleLockMinutes) private var idleLockMinutes = 5
     @AppStorage(SettingsKey.clearAgentOnLock) private var clearAgentOnLock = false
     @AppStorage(SettingsKey.rememberRecents) private var rememberRecents = true
+    @AppStorage(SettingsKey.skipContentSearchConfirmation) private var skipContentSearchConfirmation = false
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -107,6 +108,8 @@ struct SecuritySettingsView: View {
                     Text("Never").tag(0)
                 }
                 Toggle("Hide notes until revealed", isOn: $hideNotes)
+                Toggle("Ask before searching inside entries", isOn: Binding(
+                    get: { !skipContentSearchConfirmation }, set: { skipContentSearchConfirmation = !$0 }))
             }
             Section {
                 Toggle("Remember recently used entries", isOn: $rememberRecents)

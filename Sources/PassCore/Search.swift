@@ -91,14 +91,20 @@ public enum FuzzyMatcher {
     }
 }
 
-/// Name search across the store. Every whitespace-separated term must match the entry path.
+/// Name search across the store. Every plain word must fuzzy-match the entry path, and
+/// `folder:` filters must hold. Queries with filters that need decrypted text (`user:`,
+/// `tag:` and so on) return nothing here: they belong to `ContentSearch`.
 public enum StoreSearch {
     public static func search(_ entries: [StoreNode], query: String) -> [SearchResult] {
-        let terms = terms(of: query)
-        guard !terms.isEmpty else { return [] }
+        search(entries, query: SearchQuery.parse(query))
+    }
+
+    public static func search(_ entries: [StoreNode], query: SearchQuery) -> [SearchResult] {
+        guard !query.isEmpty, !query.needsContent else { return [] }
+        let terms = query.terms
 
         var results: [SearchResult] = []
-        for entry in entries {
+        for entry in entries where query.matchesNameClauses(path: entry.path) {
             let nameStart = entry.path.count - entry.name.count
             var total = 0
             var offsets = Set<Int>()
@@ -147,10 +153,18 @@ public struct ContentSearchResult: Identifiable, Sendable, Equatable {
 public enum ContentSearch {
     static let snippetLength = 80
 
-    /// Matches when every term appears in the entry's path or searchable text, and at
-    /// least one term appears in its text (path-only hits belong to name search).
+    /// Plain-word search: see `matches(in:path:query:now:)`.
     public static func matches(in entry: PassEntry, path: String, terms: [String]) -> [ContentMatch]? {
-        guard !terms.isEmpty else { return nil }
+        matches(in: entry, path: path, query: SearchQuery(terms: terms))
+    }
+
+    /// Matches when every word appears in the entry's path or searchable text and every
+    /// filter holds. Without filters, at least one word must be in the text (path-only hits
+    /// belong to name search). Returns the matching snippets, possibly none (for example for
+    /// `-tag:old` alone), or nil for no match.
+    public static func matches(in entry: PassEntry, path: String, query: SearchQuery, now: Date = .now) -> [ContentMatch]? {
+        guard !query.isEmpty else { return nil }
+        let terms = query.terms
 
         var texts: [(key: String, text: String)] = entry.fields
             .filter { !$0.isSensitive }
@@ -164,12 +178,25 @@ public enum ContentSearch {
         let allFound = terms.allSatisfy { term in lowerPath.contains(term) || lowered.contains { $0.contains(term) } }
         guard allFound else { return nil }
 
-        var result: [ContentMatch] = []
-        for (index, item) in texts.enumerated() where terms.contains(where: { lowered[index].contains($0) }) {
-            let snippet = item.text.count > snippetLength ? String(item.text.prefix(snippetLength)) + "…" : item.text
-            result.append(ContentMatch(id: result.count, fieldKey: item.key, snippet: snippet))
+        var filterHits: [(key: String, text: String)] = []
+        for clause in query.clauses {
+            let (holds, fields) = query.evaluate(clause, entry: entry, path: path, now: now)
+            guard holds else { return nil }
+            filterHits += fields.map { ($0.key, $0.value) }
         }
-        return result.isEmpty ? nil : result
+
+        var result: [ContentMatch] = []
+        func add(_ key: String, _ text: String) {
+            guard !result.contains(where: { $0.fieldKey == key && $0.snippet.hasPrefix(String(text.prefix(snippetLength))) }) else { return }
+            let snippet = text.count > snippetLength ? String(text.prefix(snippetLength)) + "…" : text
+            result.append(ContentMatch(id: result.count, fieldKey: key, snippet: snippet))
+        }
+        filterHits.forEach { add($0.key, $0.text) }
+        for (index, item) in texts.enumerated() where terms.contains(where: { lowered[index].contains($0) }) {
+            add(item.key, item.text)
+        }
+        if query.clauses.isEmpty && result.isEmpty { return nil }
+        return result
     }
 
     public struct Progress: Sendable {
@@ -193,14 +220,16 @@ public enum ContentSearch {
         concurrency: Int = 4,
         onProgress: @escaping @Sendable (Progress) -> Void
     ) async throws -> Outcome {
-        let terms = StoreSearch.terms(of: query)
-        guard !terms.isEmpty, !entries.isEmpty else { return Outcome(results: [], failures: 0) }
+        let parsed = SearchQuery.parse(query)
+        // folder: filters are checked by name first, so those entries are never decrypted.
+        let entries = entries.filter { parsed.matchesNameClauses(path: $0.path) }
+        guard !parsed.isEmpty, !entries.isEmpty else { return Outcome(results: [], failures: 0) }
 
         @Sendable func check(_ node: StoreNode) async throws -> ContentSearchResult?? {
             do {
                 let data = try await decryptor.decrypt(entry: node.path)
                 guard case .text(let entry) = EntryParser.parse(data),
-                      let matches = matches(in: entry, path: node.path, terms: terms) else { return .some(nil) }
+                      let matches = matches(in: entry, path: node.path, query: parsed) else { return .some(nil) }
                 return .some(ContentSearchResult(node: node, matches: matches))
             } catch is CancellationError {
                 throw CancellationError()

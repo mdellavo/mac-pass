@@ -67,7 +67,9 @@ struct QuickAccessView: View {
                 .onChange(of: highlighted) { if let highlighted { proxy.scrollTo(highlighted) } }
                 .overlay {
                     if results.isEmpty {
-                        Text(query.isEmpty ? "Type to search \(model.snapshot?.entries.count ?? 0) entries.\nFavorites and recent entries appear here." : "No matches")
+                        Text(query.isEmpty ? "Type to search \(model.snapshot?.entries.count ?? 0) entries.\nFavorites and recent entries appear here."
+                             : SearchQuery.parse(query).needsContent ? "Filters such as user: and tag: work in the main window’s search."
+                             : "No matches")
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)
                     }
