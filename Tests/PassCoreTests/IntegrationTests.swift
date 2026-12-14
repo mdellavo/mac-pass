@@ -64,7 +64,7 @@ struct IntegrationTests {
         try await sandbox.insert("work/vpn", "three\n")
 
         let config = sandbox.config
-        let editor = StoreEditor(configuration: config)
+        let editor = StoreEditor(configuration: config) { _ in Issue.record("tried to use the real Trash") }
         func node(_ id: String) throws -> StoreNode { try #require(try StoreScanner.scan(config.storeURL).index()[id]) }
         func subjects() async -> [String] {
             (await GitInfo.git(["log", "--format=%s"], configuration: config) ?? "").split(separator: "\n").map(String.init)
@@ -229,7 +229,7 @@ struct IntegrationTests {
         }
         let remote = sandbox.root.appendingPathComponent("remote.git")
         _ = try await git(["init", "--quiet", "--bare", remote.path], in: sandbox.root)
-        let editor = StoreEditor(configuration: config)
+        let editor = StoreEditor(configuration: config) { _ in Issue.record("tried to use the real Trash") }
         let decryptor = PassCLIDecryptor(configuration: config)
         func read(_ path: String) async throws -> String { String(decoding: try await decryptor.decrypt(entry: path), as: UTF8.self) }
         func node(_ path: String) -> StoreNode {
@@ -329,7 +329,7 @@ struct IntegrationTests {
         let remote = sandbox.root.appendingPathComponent("remote.git")
         let other = sandbox.root.appendingPathComponent("other")
         try await git(["init", "--quiet", "--bare", remote.path], in: sandbox.root)
-        let editor = StoreEditor(configuration: config)
+        let editor = StoreEditor(configuration: config) { _ in Issue.record("tried to use the real Trash") }
         let sync = GitSync(configuration: config)
         func node(_ path: String) -> StoreNode {
             StoreNode(kind: .entry, name: (path as NSString).lastPathComponent, path: path, children: nil, entryCount: 1)
@@ -416,6 +416,95 @@ struct IntegrationTests {
         try await sync.fetch()
         let status = try await git(["status", "--porcelain", "--branch"])
         #expect(!status.contains("["), "in step with the remote after fetching")
+    }
+
+    @Test func namesStartingWithADashWork() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        let config = sandbox.config
+        try await sandbox.pass(["git", "init"])
+        for (key, value) in [("user.name", "Tester"), ("user.email", "tester@pass-macos.invalid"), ("commit.gpgsign", "false")] {
+            try await sandbox.pass(["git", "config", key, value])
+        }
+        let editor = StoreEditor(configuration: config) { _ in Issue.record("tried to use the real Trash") }
+        func exists(_ path: String) -> Bool {
+            FileManager.default.fileExists(atPath: config.storeURL.appendingPathComponent(path).path)
+        }
+        func node(_ path: String, folder: Bool = false) -> StoreNode {
+            StoreNode(kind: folder ? .folder : .entry, name: (path as NSString).lastPathComponent, path: path, children: folder ? [] : nil, entryCount: 1)
+        }
+        try await editor.insert("-archive/-f", text: "secret\n", replacing: false)
+        #expect(exists("-archive/-f.gpg"))
+        try await editor.insert("-archive/-f", text: "secret-2\n", replacing: true)
+        try await editor.move(node("-archive/-f"), to: "-archive/-old")
+        try await editor.copy(node("-archive/-old"), to: "-archive/-r")
+        try await editor.move(node("-archive", folder: true), to: "-Archive") // case only, through a temporary name
+        #expect(exists("-Archive/-old.gpg") && exists("-Archive/-r.gpg") && !exists("-archive/-f.gpg"))
+        try await editor.delete(node("-Archive/-r"))
+        try await editor.delete(node("-Archive", folder: true))
+        #expect(!exists("-Archive"))
+    }
+
+    @Test func permanentDeletionRefusesReusedNames() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        let config = sandbox.config
+        try await sandbox.pass(["git", "init"])
+        for (key, value) in [("user.name", "Tester"), ("user.email", "tester@pass-macos.invalid"), ("commit.gpgsign", "false")] {
+            try await sandbox.pass(["git", "config", key, value])
+        }
+        let editor = StoreEditor(configuration: config) { _ in Issue.record("tried to use the real Trash") }
+        func node(_ path: String) -> StoreNode {
+            StoreNode(kind: .entry, name: (path as NSString).lastPathComponent, path: path, children: nil, entryCount: 1)
+        }
+        // pass mv old new, then an unrelated entry named old comes and goes.
+        try await sandbox.insert("old", "mine\n")
+        try await editor.move(node("old"), to: "new")
+        try await sandbox.insert("old", "someone else's\n")
+        try await editor.delete(node("old"))
+        try await editor.delete(node("new"))
+        let sync = GitSync(configuration: config)
+        let new = try #require(await DeletedEntries.list(configuration: config).first { $0.path == "new" })
+        await #expect(throws: ScrubError.nameReused(["old"])) { try await sync.planScrub(new) }
+        #expect(await DeletedEntries.list(configuration: config).contains { $0.path == "old" })
+    }
+
+    @Test func permanentDeletionInsideALargerRepository() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        let config = sandbox.config
+        let git = config.tools.git!
+        @discardableResult
+        func run(_ args: [String]) async throws -> String {
+            let result = try await ProcessRunner.run(git, arguments: ["-C", sandbox.root.path] + args, environment: config.processEnvironment())
+            return result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        // The repository is the sandbox folder; the store is its subfolder "s".
+        try await run(["init", "--quiet"])
+        for (key, value) in [("user.name", "Tester"), ("user.email", "tester@pass-macos.invalid"), ("commit.gpgsign", "false")] {
+            try await run(["config", key, value])
+        }
+        try "g/\n".write(to: sandbox.root.appendingPathComponent(".gitignore"), atomically: true, encoding: .utf8)
+        try await run(["add", ".gitignore"])
+        try await run(["commit", "--quiet", "-m", "Ignore the keyring"])
+        // pass doesn't commit in this layout (the store has no .git of its own), so commit by hand.
+        // Never the real Trash: this editor only writes.
+        let editor = StoreEditor(configuration: config) { _ in Issue.record("tried to use the Trash") }
+        try await editor.insert("web/keep", text: "keep\n", replacing: false)
+        try await editor.insert("web/gone", text: "gone\n", replacing: false)
+        try await run(["add", "s"])
+        try await run(["commit", "--quiet", "-m", "Add entries"])
+        try await run(["rm", "--quiet", "s/web/gone.gpg"])
+        try await run(["commit", "--quiet", "-m", "Remove gone"])
+        let gone = try #require(await DeletedEntries.list(configuration: config).first { $0.path == "web/gone" })
+
+        let sync = GitSync(configuration: config)
+        let plan = try await sync.planScrub(gone)
+        #expect(plan.paths == ["s/web/gone.gpg"])
+        #expect(plan.commitsToRewrite == 2)
+        _ = try await sync.scrub(plan)
+        #expect(try await run(["log", "--all", "--format=%H", "--", "s/web/gone.gpg"]).isEmpty)
+        #expect(!(try await run(["log", "--format=%H", "--", "s/web/keep.gpg"])).isEmpty)
     }
 
     @Test func syncsPullThenPush() async throws {

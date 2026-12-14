@@ -128,11 +128,17 @@ public struct StoreEditor: Sendable {
         if caseOnly {
             // mv on a case-insensitive disk sees the target as the source: go through a temporary name.
             let temporary = StoreEdit.join(node.parentPath, ".pass-macos-rename-\(UUID().uuidString.prefix(8))")
-            try await pass(["mv", StoreEdit.passArgument(node), temporary])
+            try await pass(["mv", "--", StoreEdit.passArgument(node), temporary])
             let moved = StoreNode(kind: node.kind, name: "", path: temporary, children: node.children, entryCount: node.entryCount)
-            try await pass(["mv", StoreEdit.passArgument(moved), newPath])
+            do {
+                try await pass(["mv", "--", StoreEdit.passArgument(moved), newPath])
+            } catch {
+                // Don't leave it under the hidden temporary name, where the tree can't show it.
+                try? await pass(["mv", "--", StoreEdit.passArgument(moved), node.path])
+                throw error
+            }
         } else {
-            try await pass(["mv", StoreEdit.passArgument(node), newPath])
+            try await pass(["mv", "--", StoreEdit.passArgument(node), newPath])
         }
     }
 
@@ -142,7 +148,7 @@ public struct StoreEditor: Sendable {
     public func copy(_ node: StoreNode, to newPath: String) async throws {
         try StoreEdit.checkDestination(node, to: newPath, in: configuration.storeURL)
         guard newPath.lowercased() != node.path.lowercased() else { throw StoreEditError.alreadyExists(newPath) }
-        try await pass(["cp", StoreEdit.passArgument(node), newPath])
+        try await pass(["cp", "--", StoreEdit.passArgument(node), newPath])
     }
 
     /// Writes an entry through `pass insert --multiline`, which encrypts it for the folder's
@@ -170,7 +176,7 @@ public struct StoreEditor: Sendable {
             throw StoreEditError.alreadyExists(path)
         }
         if replacing, !exists { throw PassError.entryNotFound(path) }
-        try await pass(["insert", "--multiline", "--force", path], input: data)
+        try await pass(["insert", "--multiline", "--force", "--", path], input: data)
     }
 
     /// Creates an empty folder. Git does not track empty folders, so nothing is committed until
@@ -207,7 +213,7 @@ public struct StoreEditor: Sendable {
     public func delete(_ node: StoreNode) async throws {
         switch deleteMethod {
         case .gitCommit:
-            try await pass(["rm", "--force"] + (node.kind == .folder ? ["--recursive"] : []) + [StoreEdit.passArgument(node)])
+            try await pass(["rm", "--force"] + (node.kind == .folder ? ["--recursive"] : []) + ["--", StoreEdit.passArgument(node)])
         case .trash:
             let url = node.kind == .folder ? try folderURL(node.path)
                                            : try StorePaths.fileURL(forEntry: node.path, in: configuration.storeURL)

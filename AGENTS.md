@@ -113,6 +113,10 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   locked and `lock` locks it; only `unlock` (Touch ID or the login password) clears it. Every new path that
   decrypts must call `await unlock()` first, as `quickCopy`, `quickAutoType` and `startContentSearch` do.
   Weakening a Touch ID setting while locked goes through `allowWeakeningSecurity`.
+  Anything that awaits (Touch ID, pass, gpg) and then shows or copies a secret compares
+  `AppModel.lockGeneration` before and after, and stops if a lock happened meanwhile.
+  `hasDecryptedContent` counts every secret on screen (editor, Large Type, old versions, generated
+  values), so screen lock, sleep and idle lock clear them all.
   `PASS_MACOS_DEMO_SCENARIO=lock-check` tests this, answering the prompt with `demoAuthenticator`.
 - **Touch ID gates go through `AppModel.whenAuthorized` / `authorize`**. Any new way to show, copy or
   type a secret must use them (`sensitive: true` for copies).
@@ -137,7 +141,8 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - **The breach check is opt-in and sends 5 hex characters per password** (`PwnedPasswordsAPI`: k-anonymity
   range API, `Add-Padding`, ephemeral session). The offline mode (`OfflinePwnedFile`) never uses the network.
 - **Site icons are opt-in** (`SiteIconCache`): fetched only from the site itself over https (no third-party
-  icon service, no cookies, http redirects refused), never for local hosts, cached in `~/Library/Caches` by
+  icon service, no cookies, http redirects refused; icon links and redirects must stay on the site's
+  host or its subdomains, `SiteIconCache.isOnSite`), never for local hosts, cached in `~/Library/Caches` by
   a hash of the host, and deleted when the setting is turned off. Hosts come from entry names and `url:`
   fields already decrypted; never decrypt just to find an icon.
 - **Windows are hidden from screen capture** by default (`ScreenCaptureProtection`, `sharingType = .none`).

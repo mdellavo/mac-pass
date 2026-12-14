@@ -50,7 +50,7 @@ public struct SearchQuery: Sendable, Equatable {
     /// True when some filter can only be checked by decrypting entries.
     public var needsContent: Bool { clauses.contains { !$0.filter.isNameOnly } }
 
-    static let sensitiveKeys: Set<String> = ["password", "pass", "passwd", "pwd", "secret", "otp", "totp", "otpauth"]
+    static let sensitiveKeys: Set<String> = EntryParser.secretKeys.union(["password", "pass", "secret", "otp", "totp", "otpauth"])
 
     public static func parse(_ text: String) -> SearchQuery {
         var query = SearchQuery()

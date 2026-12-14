@@ -12,6 +12,9 @@ public enum ScrubError: Error, Sendable, Equatable, LocalizedError {
     case elsewhere([String])
     /// The store or its remote changed after the plan was made.
     case storeChanged
+    /// Another entry used one of these names at another time: removing the name from every commit
+    /// would erase that entry's history too.
+    case nameReused([String])
     /// The remote couldn't be reached to check for new commits.
     case cantCheckRemote(String)
     /// History was rewritten, but a later step failed. The rewrite still needs pushing.
@@ -27,6 +30,7 @@ public enum ScrubError: Error, Sendable, Equatable, LocalizedError {
         case .nothingToScrub: "This entry is no longer in the store’s history."
         case .elsewhere(let refs): "The entry is also in \(refs.joined(separator: ", ")). Pass for macOS only rewrites the current branch, so it would stay there."
         case .storeChanged: "The store or its remote changed while this was open."
+        case .nameReused(let names): "Another entry also used the name \(names.joined(separator: ", ")) at some point, and its history would be erased too."
         case .cantCheckRemote(let message): "The remote couldn’t be reached to check for new commits. \(message)"
         case .incomplete(let message): "The history was rewritten, but cleaning up afterwards failed: \(message)"
         case .leaseRejected: "The remote branch changed since the history was rewritten."
@@ -41,6 +45,7 @@ public enum ScrubError: Error, Sendable, Equatable, LocalizedError {
         case .detachedHead: "Check out a branch in Terminal, for example: pass git checkout main"
         case .elsewhere: "Delete those branches, tags or stashes first (or remove the entry from them in Terminal), then try again."
         case .storeChanged: "Nothing was changed. Try again to see the current plan."
+        case .nameReused: "Nothing was changed. Pass for macOS only erases names that belonged to this entry alone; use git filter-repo in Terminal for this one."
         case .cantCheckRemote: "Nothing was changed. Try again when the remote can be reached."
         case .incomplete: "Use Git ▸ Force Push Rewritten History to update the remote, then run git gc in Terminal to remove the old objects."
         case .leaseRejected: "Someone pushed to it meanwhile. Nothing was overwritten. Fetch, then decide in Terminal how to combine the histories."
@@ -117,6 +122,8 @@ extension GitSync {
         var names: [String] = [entry.lastVersion.repositoryPath]
         var entryPath = entry.path
         var revision = entry.lastVersion.hash
+        // The commits that added each name for this entry (created, renamed or copied to it).
+        var ownAdds: [String: Set<String>] = [:]
         chain: for _ in 0..<20 {
             guard let file = try? StorePaths.fileURL(forEntry: entryPath, in: configuration.storeURL) else { break }
             let log = try await text(["-c", "core.quotePath=false", "log", "--follow", "--name-status",
@@ -124,6 +131,7 @@ extension GitSync {
             let records = EntryHistory.parseRecords(log)
             for record in records {
                 if !names.contains(record.version.repositoryPath) { names.append(record.version.repositoryPath) }
+                if "ACR".contains(record.status) { ownAdds[record.version.repositoryPath, default: []].insert(record.version.hash) }
                 // A copy: its path belongs to this entry, everything before it to the source.
                 if record.status == "C" || record.version.subject.hasPrefix("Copy ") { break chain }
             }
@@ -135,10 +143,21 @@ extension GitSync {
         names = names.filter { $0.hasSuffix(".gpg") && !$0.hasPrefix("/") && !$0.split(separator: "/").contains("..") }
 
         // Never touch a name a current entry uses: removing it from every commit would delete it.
-        let inUse = Set(try await text(["-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", "HEAD", "--"] + names)
+        let inUse = Set(try await text(["-c", "core.quotePath=false", "ls-tree", "--full-tree", "-r", "--name-only", "HEAD", "--"] + names)
             .split(whereSeparator: \.isNewline).map(String.init))
         let paths = names.filter { !inUse.contains($0) }
         guard !paths.isEmpty else { throw ScrubError.nothingToScrub }
+
+        // Each name is removed from every commit, so it must have belonged to this entry alone: no
+        // other commit (renames not followed, so a pass mv counts as adding) ever added it.
+        var reused: [String] = []
+        for path in paths {
+            let adds = try await text(["log", "--no-renames", "--diff-filter=A", "--format=%H", "refs/heads/" + branch,
+                                       "--", Self.topLiteral(path)])
+                .split(whereSeparator: \.isNewline).map(String.init)
+            if !Set(adds).isSubset(of: ownAdds[path] ?? []) { reused.append(String(path.dropLast(4))) }
+        }
+        if !reused.isEmpty { throw ScrubError.nameReused(reused) }
 
         // The remote as it is now, not as of the last fetch.
         var upstream: String?
@@ -203,7 +222,10 @@ extension GitSync {
             quoted.append("\"$PASS_MACOS_SCRUB_\(index)\"")
         }
         if plan.commitsToRewrite > 0 {
-            _ = try await run(["filter-branch", "--force",
+            // filter-branch only runs from the top of the repository (the store may be a folder in it);
+            // the paths are repository paths, so they hold from there.
+            let top = try await text(["rev-parse", "--show-toplevel"])
+            _ = try await run(["-C", top, "filter-branch", "--force",
                                "--index-filter", "git rm --cached --ignore-unmatch --quiet -- " + quoted.joined(separator: " "),
                                "--prune-empty", "--", localRef],
                               network: false, environment: environment)
@@ -274,9 +296,14 @@ extension GitSync {
     }
 
     /// Commits reachable from `revisions` that touch `paths` (literal paths).
+    /// Paths are repository paths, which differ from store paths when the store is a folder inside a
+    /// larger repository: git reads pathspecs relative to the store, so they are marked top-level.
     private func count(_ revisions: [String], _ paths: [String]) async throws -> Int {
-        Int(try await text(["rev-list", "--count"] + revisions + ["--"] + paths, environment: ["GIT_LITERAL_PATHSPECS": "1"])) ?? 0
+        Int(try await text(["rev-list", "--count"] + revisions + ["--"] + paths.map(Self.topLiteral))) ?? 0
     }
+
+    /// A pathspec for a repository path, taken literally (no wildcards) from the top of the repository.
+    static func topLiteral(_ path: String) -> String { ":(top,literal)" + path }
 
     /// Runs a local git command and returns its trimmed output.
     func text(_ arguments: [String], environment: [String: String] = [:], allowFailure: Bool = false) async throws -> String {

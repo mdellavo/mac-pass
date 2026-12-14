@@ -34,11 +34,13 @@ public enum SiteHost {
     public static func isLocal(_ host: String) -> Bool {
         if host == "localhost" || host.hasSuffix(".local") || host.hasSuffix(".lan") || host.hasSuffix(".home.arpa")
             || host.hasSuffix(".internal") || host.hasSuffix(".localhost") { return true }
+        if host.contains(":") || host.hasPrefix("[") { return true } // IPv6 literals: never fetched
         let parts = host.split(separator: ".").compactMap { Int($0) }
         guard parts.count == 4 else { return !host.contains(".") } // a bare name like "router"
         switch (parts[0], parts[1]) {
-        case (10, _), (127, _), (192, 168), (169, 254): return true
-        case (172, 16...31): return true
+        case (0, _), (10, _), (127, _), (192, 168), (169, 254): return true
+        case (172, 16...31), (100, 64...127), (198, 18...19): return true // private, carrier-grade NAT, benchmarking
+        case (224..., _): return true // multicast and reserved
         default: return false
         }
     }

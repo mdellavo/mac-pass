@@ -7,6 +7,27 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
 ## [Unreleased]
 
 ### Fixed
+Security, from a review of the whole app:
+- A save, or Replace Password, that finished after the app locked showed the entry again (and
+  Replace Password copied the new password), without asking for Touch ID. It now stays locked.
+- Screen lock, sleep and idle lock now also clear the entry editor, Large Type and QR codes, a
+  decrypted old or deleted version, and generated passwords, not only the open entry.
+- A Touch ID prompt that was open when the app locked no longer opens the editor or copies
+  anything once it is answered, and doesn't start a grace period.
+- Site icons are fetched only from the site itself: icon links and redirects to other hosts or to
+  local addresses (including 0.0.0.0, 100.64.0.0/10 and IPv6) are ignored.
+- `pwd:`, `pw:`, `passwd:` and `pword:` fields are masked and left out of content search.
+
+Other fixes from that review:
+- Entries and folders whose names start with `-` can be saved, renamed, copied and deleted.
+- If a rename that only changes capitals fails halfway, the entry goes back to its old name
+  instead of disappearing from the tree.
+- Dragging a folder together with something inside it moves the folder once, without an error,
+  and a failed move no longer skips the remaining items.
+- Delete Permanently refuses when another entry used one of the same names at another time,
+  instead of erasing that entry's history too.
+- Delete Permanently works when the store is a folder inside a larger git repository.
+
 Delete Permanently, from a code review:
 - It could erase a different entry's history: the entry it was copied from with `pass cp`. It now
   follows only `pass mv` renames, never copies.

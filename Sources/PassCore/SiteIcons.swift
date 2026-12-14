@@ -169,19 +169,29 @@ public actor SiteIconCache {
         }
     }
 
+    /// Whether `url` belongs to the site `host`: https, the same host, a subdomain of it or the
+    /// domain it is a subdomain of (www.example.com and example.com), and never a local address.
+    /// Icon links and redirects pointing anywhere else are ignored.
+    static func isOnSite(_ url: URL, host: String) -> Bool {
+        guard url.scheme == "https", let other = url.host?.lowercased(), canFetch(other) else { return false }
+        let host = host.lowercased()
+        return SiteHost.host(other, isIn: host) || (SiteHost.host(host, isIn: other) && other.contains("."))
+    }
+
     static func download(host: String, fetch: Fetch) async -> Data? {
         guard let page = URL(string: "https://\(host)/") else { return nil }
         var candidates: [URL]
-        if let response = try? await fetch(page), response.status == 200, response.finalURL.scheme == "https",
+        if let response = try? await fetch(page), response.status == 200, isOnSite(response.finalURL, host: host),
            response.data.count <= maxPageBytes {
             candidates = SiteIconLocator.candidates(inHTML: String(decoding: response.data, as: UTF8.self), base: response.finalURL)
+                .filter { isOnSite($0, host: host) }
         } else {
             candidates = [URL(string: "https://\(host)/favicon.ico")!]
         }
         if candidates.isEmpty { candidates = [URL(string: "https://\(host)/favicon.ico")!] }
         for url in candidates {
             if Task.isCancelled { return nil }
-            guard let response = try? await fetch(url), response.status == 200, response.finalURL.scheme == "https",
+            guard let response = try? await fetch(url), response.status == 200, isOnSite(response.finalURL, host: host),
                   response.data.count <= maxIconBytes, isImage(response.data) else { continue }
             return response.data
         }
@@ -218,6 +228,9 @@ public actor SiteIconCache {
 final class HTTPSOnlyRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest) async -> URLRequest? {
-        request.url?.scheme == "https" ? request : nil
+        // Only to the same site as the request that started it: https, and never a local address.
+        guard let url = request.url, let host = task.originalRequest?.url?.host,
+              SiteIconCache.isOnSite(url, host: host) else { return nil }
+        return request
     }
 }

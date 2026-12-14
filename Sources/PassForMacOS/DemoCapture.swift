@@ -24,6 +24,9 @@ final class DemoDirector {
     }
 
     func run() async {
+        // Nobody is at the keyboard during a run: the idle lock would fire in the middle of it.
+        // (The demo uses its own bundle id, so this never changes the real app's setting.)
+        UserDefaults.standard.set(0, forKey: SettingsKey.idleLockMinutes)
         if ProcessInfo.processInfo.environment["PASS_MACOS_DEMO_SCENARIO"] == "lock-check" {
             return await lockCheck()
         }
@@ -463,6 +466,25 @@ final class DemoDirector {
         check("setting off: lock doesn't need Touch ID", !model.isLocked)
         model.selection = "Work/github"
         check("setting off: entries decrypt", await waitFor { isLoaded("Work/github") } && prompts.count == before)
+
+        // A lock while Touch ID is asking wins: the editor doesn't open once the prompt is answered.
+        UserDefaults.standard.set(AuthenticationRequirement.reveal.rawValue, forKey: SettingsKey.requireAuthentication)
+        model.demoAuthenticator = { [model] reason in prompts.append(reason); model.lock(.idle); return true }
+        model.editCurrentEntry()
+        await pause(0.5)
+        check("a lock during the Touch ID prompt cancels what it was for", model.entryEditor == nil && model.editorDraft.password.isEmpty)
+        model.demoAuthenticator = { reason in prompts.append(reason); return grant }
+        grant = true
+        check("…and starts no grace period", await model.authorize(.reveal, reason: "check") && prompts.count == before + 2)
+        UserDefaults.standard.removeObject(forKey: SettingsKey.requireAuthentication)
+
+        // Screen lock and idle lock count every secret on screen, not only the open entry.
+        model.selection = nil
+        await pause(0.3)
+        model.generatedValue = "correct-horse"
+        check("a generated value is something to lock", model.canLock)
+        model.lock(.screenLocked)
+        check("locking clears it", model.generatedValue.isEmpty && !model.canLock)
         UserDefaults.standard.removeObject(forKey: SettingsKey.unlockWithTouchID)
 
         print("lock check: \(failures == 0 ? "all passed" : "\(failures) failed")")
@@ -563,6 +585,14 @@ final class DemoDirector {
         } catch {
             check("refuses moving a folder into itself", (error as? StoreEditError) == .intoItself("Old"))
         }
+
+        // Dragging a folder together with something inside it moves the folder once, without an error.
+        check("drop of a folder and its entry is accepted", model.drop(["Old/Social/", "Old/Social/mastodon"], into: "Email"))
+        check("the folder moves with its entry inside", await waitFor {
+            self.model.storeActivity == nil && exists("Email/Social/mastodon.gpg") && exists("Email/Social/bluesky.gpg")
+        })
+        check("no error after dropping a folder and its entry", model.actionError == nil)
+        await attempt("move the folder back") { try await self.model.move(self.model.nodeIndex["Email/Social/"]!, into: "Old") }
 
         // Delete an entry (the open one) and a folder.
         await open("Email/gh")

@@ -60,6 +60,17 @@ private func entry(_ path: String) -> StoreNode {
         #expect(ContentSearch.matches(in: parsed, path: "web/example", terms: ["s3cr3t"]) == nil)
     }
 
+    @Test func shortPasswordFieldNamesAreSecret() {
+        let entry = EntryParser.parse(Data("main\npwd: hunter3\npw: hunter4\npasswd: hunter5\npword: hunter6\n".utf8))
+        guard case .text(let text) = entry else { Issue.record("not text"); return }
+        #expect(text.fields.allSatisfy { $0.kind == .secret })
+        for value in ["hunter3", "hunter4", "hunter5", "hunter6"] {
+            #expect(ContentSearch.matches(in: text, path: "web/x", terms: [value]) == nil)
+            #expect(!text.maskedRaw.contains(value))
+        }
+        for key in ["pwd", "pw", "passwd", "pword"] { #expect(SearchQuery.parse("\(key):x").refused == ["\(key):x"]) }
+    }
+
     @Test func termsCanSplitBetweenPathAndContent() {
         #expect(ContentSearch.matches(in: parsed, path: "web/example", terms: ["web", "marc"])?.count == 1)
         // A path-only hit is left to name search.

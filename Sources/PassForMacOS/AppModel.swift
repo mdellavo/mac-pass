@@ -339,12 +339,20 @@ final class AppModel {
     }
 
     /// Whether there is decrypted content (or a decryption in progress) to lock away.
+    /// Whether anything decrypted (or typed secret) is in memory: the open entry, a decrypted old or
+    /// deleted version, the editor, Large Type or QR, or a generated value.
     var hasDecryptedContent: Bool {
         switch detail {
-        case .loaded, .loading: true
-        default: false
+        case .loaded, .loading: return true
+        default:
+            return historyVersion != nil || entryEditor != nil || presentedSecret != nil
+                || !generatedValue.isEmpty || !editorGeneratedPassword.isEmpty
         }
     }
+
+    /// Bumped by every `lock`. Work that awaited something (Touch ID, pass, gpg) compares it before
+    /// showing or copying a secret, so a lock in the meantime wins.
+    @ObservationIgnored private(set) var lockGeneration = 0
 
     // MARK: Lifecycle
 
@@ -792,7 +800,9 @@ final class AppModel {
         defer { quickAccessBusy = false }
         guard await unlock() else { throw CancellationError() }
         if field == .password, !(await authorize(.copy, reason: "copy a password")) { throw CancellationError() }
+        let generation = lockGeneration
         let data = try await makeDecryptor().decrypt(entry: node.path)
+        guard lockGeneration == generation else { throw CancellationError() } // locked while decrypting
         guard case .text(let entry) = EntryParser.parse(data) else { throw QuickCopyError.binary }
         switch field {
         case .password:
@@ -904,7 +914,9 @@ final class AppModel {
         quickAccessBusy = true
         defer { quickAccessBusy = false }
         guard await unlock(), await authorize(.copy, reason: "type a password") else { throw CancellationError() }
+        let generation = lockGeneration
         let data = try await makeDecryptor().decrypt(entry: node.path)
+        guard lockGeneration == generation else { throw CancellationError() } // locked while decrypting
         guard case .text(let entry) = EntryParser.parse(data) else { throw QuickCopyError.binary }
         _ = try autoTypeActions(entry) // report sequence problems in the panel, before closing it
         noteUsed(node.path)
@@ -949,8 +961,9 @@ final class AppModel {
     /// Runs `perform` now, or after Touch ID (or the login password) succeeds.
     func whenAuthorized(_ action: ProtectedAction, reason: String, perform: @escaping @MainActor (AppModel) -> Void) {
         guard needsAuthentication(action) else { perform(self); return }
+        let generation = lockGeneration
         Task { [weak self] in
-            guard let self, await self.authenticate(reason: reason) else { return }
+            guard let self, await self.authenticate(reason: reason), self.lockGeneration == generation else { return }
             perform(self)
         }
     }
@@ -959,7 +972,8 @@ final class AppModel {
     /// Concurrent requests share one prompt. Returns false if cancelled or unavailable.
     func authorize(_ action: ProtectedAction, reason: String) async -> Bool {
         guard needsAuthentication(action) else { return true }
-        return await authenticate(reason: reason)
+        let generation = lockGeneration
+        return await authenticate(reason: reason) && lockGeneration == generation
     }
 
     private func authenticate(reason: String) async -> Bool {
@@ -983,10 +997,12 @@ final class AppModel {
                 return false // cancelled or failed: the system already told the user
             }
         }
+        let generation = lockGeneration
         authenticationInFlight = task
         let granted = await task.value
         authenticationInFlight = nil
-        if granted { authenticatedUntil = .now.addingTimeInterval(Self.authenticationGracePeriod) }
+        // A prompt answered after a lock doesn't start a grace period.
+        if granted, lockGeneration == generation { authenticatedUntil = .now.addingTimeInterval(Self.authenticationGracePeriod) }
         return granted
     }
 
@@ -1133,6 +1149,7 @@ final class AppModel {
             Task.detached { try? await GPGAgent.forgetPassphrases(configuration: configuration) }
         }
 
+        lockGeneration += 1
         decryptTask?.cancel()
         decryptTask = nil
         concealAll()
@@ -1322,17 +1339,22 @@ extension AppModel {
     /// Handles items dropped on a folder in the tree (`""` is the top level). Ids that are not
     /// in the store (text dragged in from elsewhere) are ignored.
     func drop(_ ids: [String], into folder: String) -> Bool {
-        let nodes = ids.compactMap { nodeIndex[$0] }
+        let dragged = ids.compactMap { nodeIndex[$0] }
+        // Something inside a dragged folder moves with it: moving it again would fail.
+        let folders = dragged.filter { $0.kind == .folder }.map { $0.path + "/" }
+        let nodes = dragged.filter { node in !folders.contains { node.path.hasPrefix($0) && node.path + "/" != $0 } }
             .filter { $0.parentPath != folder && !($0.kind == .folder && $0.path == folder) }
         guard !nodes.isEmpty, canEditStore else { return false }
         Task {
+            // Move the rest even if one fails, then report what didn't move.
+            var failures: [(StoreNode, Error)] = []
             for node in nodes {
-                do { try await move(node, into: folder) } catch {
-                    report("Couldn’t Move “\(node.name)”", error)
-                    return
-                }
+                do { try await move(node, into: folder) } catch { failures.append((node, error)) }
             }
             if !folder.isEmpty { setExpanded(folder + "/", true) }
+            if let (node, error) = failures.first {
+                report(failures.count == 1 ? "Couldn’t Move “\(node.name)”" : "Couldn’t Move \(failures.count) Items", error)
+            }
         }
         return true
     }
@@ -1562,12 +1584,15 @@ extension AppModel {
         var saved = draft
         if case .new = request { saved.details = EntryTemplate.removingEmptyFields(from: draft.details) }
         let text = saved.text
+        let generation = lockGeneration
         try await perform("Saving “\((path as NSString).lastPathComponent)”…") {
             try await StoreEditor(configuration: self.configuration).insert(path, text: text, replacing: replacing)
         }
         let stamp = FileStamp.read(file)
         closeEditor()
         await reloadStore()
+        // Saved, but the app locked meanwhile: don't put the text back on screen.
+        guard lockGeneration == generation else { return }
         showSaved(path, content: EntryParser.parse(text: text), stamp: stamp)
     }
 
@@ -1756,6 +1781,7 @@ extension AppModel {
             var draft = EntryDraft(text: entry.raw)
             draft.password = GeneratorSettings.generate().value
             let text = draft.text
+            let generation = lockGeneration
             do {
                 let file = try StorePaths.fileURL(forEntry: node.path, in: configuration.storeURL)
                 if let stamp, stamp.compare(with: file).changed { throw EntryEditError.changedOnDisk }
@@ -1764,6 +1790,8 @@ extension AppModel {
                 }
                 let newStamp = FileStamp.read(file)
                 await reloadStore()
+                // Saved, but the app locked meanwhile: neither show nor copy the new password.
+                guard lockGeneration == generation else { return }
                 showSaved(node.path, content: EntryParser.parse(text: text), stamp: newStamp)
                 if copyAfterwards { copy(draft.password, label: "Password", sensitive: true) }
             } catch {

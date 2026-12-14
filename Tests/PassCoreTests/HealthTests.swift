@@ -18,7 +18,8 @@ import Testing
 
     @Test func knowsLocalHostsAndHTTP() {
         for host in ["localhost", "router.local", "10.0.0.1", "192.168.1.1", "172.20.0.5", "nas"] { #expect(SiteHost.isLocal(host)) }
-        for host in ["example.com", "8.8.8.8", "172.32.0.1"] { #expect(!SiteHost.isLocal(host)) }
+        for host in ["example.com", "8.8.8.8", "172.32.0.1", "100.128.0.1"] { #expect(!SiteHost.isLocal(host)) }
+        for host in ["0.0.0.0", "100.64.0.1", "::1", "[fe80::1]", "239.1.1.1"] { #expect(SiteHost.isLocal(host)) }
         #expect(SiteHost.isInsecure(url: "http://example.com") && !SiteHost.isInsecure(url: "https://example.com"))
         #expect(TwoFactorSites.supportsOneTimeCodes("github.com") && TwoFactorSites.supportsOneTimeCodes("accounts.google.com"))
         #expect(!TwoFactorSites.supportsOneTimeCodes("notgithub.com") && !TwoFactorSites.supportsOneTimeCodes("example.com"))
@@ -244,6 +245,28 @@ import UniformTypeIdentifiers
         #expect(names.count == 2 && !names.contains { $0.contains("github") || $0.contains("example") })
         await cache.clear()
         #expect(!FileManager.default.fileExists(atPath: directory.path))
+    }
+
+    @Test func fetchesIconsOnlyFromTheSiteItself() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("icons-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let log = Log()
+        let icon = Self.png()
+        let links = ["https://10.0.0.1/admin/reboot", "https://localhost/x.png", "https://tracker.example/i.png",
+                     "https://192.168.1.1/a.png", "https://cdn.evil.example/e.png"]
+            .map { #"<link rel="icon" href="\#($0)">"# }.joined()
+        let cache = SiteIconCache(directory: directory) { url in
+            log.add(url)
+            if url.absoluteString == "https://evil.example/" { return (Data(links.utf8), url, 200) }
+            return (icon, url, 200)
+        }
+        #expect(await cache.icon(for: "evil.example") == icon) // from https://cdn.evil.example or /favicon.ico only
+        #expect(log.all.allSatisfy { $0.host == "evil.example" || $0.host == "cdn.evil.example" })
+        #expect(SiteIconCache.isOnSite(URL(string: "https://www.example.com/i.png")!, host: "example.com"))
+        #expect(SiteIconCache.isOnSite(URL(string: "https://example.com/i.png")!, host: "www.example.com"))
+        #expect(!SiteIconCache.isOnSite(URL(string: "https://com/i.png")!, host: "example.com"))
+        #expect(!SiteIconCache.isOnSite(URL(string: "https://example.com.evil.net/i.png")!, host: "example.com"))
+        #expect(!SiteIconCache.isOnSite(URL(string: "http://example.com/i.png")!, host: "example.com"))
     }
 
     @Test func refusesRedirectsToHTTP() async {
