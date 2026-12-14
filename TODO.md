@@ -136,6 +136,7 @@ generator, rename, move, delete, new folders, git commit, fetch, pull and push, 
       `ASCredentialProviderExtension`, so passwords appear in Safari and app sign-in fields. It needs
       the App Sandbox for the extension, a Developer ID and an app group. The extension can't run
       gpg itself, so the main app must answer it over XPC. Already on the roadmap as version 3.
+      Plan: [docs/autofill-plan.md](docs/autofill-plan.md).
 - [ ] **Maybe: Passkeys** (1Password, KeePassXC 2.7+). There's no pass convention for storing passkeys.
       It needs a format (for example a `passkey:` field holding a COSE key) and the AutoFill provider.
       Hold off until other pass clients agree on a format.

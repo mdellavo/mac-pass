@@ -227,7 +227,7 @@ the password and are never searched.
 - [ ] Add SSH keys to `ssh-agent`; import from other password managers
 
 **Version 3**
-- [ ] macOS AutoFill extension for Safari and other apps
+- [ ] macOS AutoFill extension for Safari and other apps ([plan](docs/autofill-plan.md))
 
 The full list of planned features, including pass features not exposed yet and ideas from 1Password and
 KeePassXC, is in [TODO.md](TODO.md).
