@@ -36,6 +36,11 @@ struct ContentView: View {
                     .help("Lock and clear decrypted contents (⌘L)")
                     .disabled(!model.canLock)
                 }
+                Button { model.newEntry(in: model.folderForNewItems) } label: {
+                    Label("New Entry", systemImage: "plus")
+                }
+                .help("New entry (⌘N)")
+                .disabled(!model.canEditStore)
                 Button { model.editRequest = .newFolder(parent: model.folderForNewItems) } label: {
                     Label("New Folder", systemImage: "folder.badge.plus")
                 }
@@ -59,6 +64,12 @@ struct ContentView: View {
         }
         .sheet(item: $model.editRequest) { request in
             EditSheet(request: request)
+        }
+        .sheet(item: $model.entryEditor, onDismiss: { model.closeEditor() }) { request in
+            EntryEditorSheet(request: request)
+        }
+        .sheet(isPresented: $model.showGenerator) {
+            GeneratorSheet()
         }
         .deleteConfirmation(model)
         .alert(model.actionErrorTitle, isPresented: Binding(
@@ -192,6 +203,22 @@ struct EntryContextMenu: ViewModifier {
             }
             Divider()
             Group {
+                Button("New Entry…") { model.newEntry(in: node.kind == .folder ? node.path : node.parentPath) }
+                if node.kind == .entry {
+                    Button("Edit…") {
+                        model.selection = node.id
+                        Task {
+                            // Opens once the entry has been decrypted (after any unlock or passphrase).
+                            var waited = 0
+                            while !model.canEditCurrentEntry, waited < 600 {
+                                try? await Task.sleep(for: .milliseconds(100))
+                                waited += 1
+                            }
+                            if model.selection == node.id { model.editCurrentEntry() }
+                        }
+                    }
+                }
+                Divider()
                 Button("Rename…") { model.editRequest = .rename(node) }
                 Button("Move To…") { model.editRequest = .move(node) }
                 Button("New Folder…") {
@@ -244,6 +271,8 @@ struct StoreSectionHeader: View {
             .dropTarget(folder: "")
             .help("Drop here to move to the top level")
             .contextMenu {
+                Button("New Entry…") { model.newEntry(in: "") }
+                    .disabled(!model.canEditStore)
                 Button("New Folder…") { model.editRequest = .newFolder(parent: "") }
                     .disabled(!model.canEditStore)
             }

@@ -79,6 +79,7 @@ enum RevealKey {
     static let notes = "notes"
     static let raw = "raw"
     static let history = "history"
+    static let editorPassword = "editor-password"
     static let attachment = "attachment"
     static func field(_ id: Int) -> String { "field-\(id)" }
 }
@@ -194,6 +195,16 @@ final class AppModel {
     var editRequest: EditRequest?
     /// The entry or folder waiting for delete confirmation.
     var deleteRequest: StoreNode?
+    /// The entry editor sheet, for a new entry or the open one.
+    var entryEditor: EntryEditorRequest?
+    /// What the editor is editing. Holds a secret, so it lives here (not in view state) and is
+    /// cleared when the editor closes and when the app locks.
+    var editorDraft = EntryDraft()
+    @ObservationIgnored private var editorStamp: FileStamp?
+    /// The standalone generator sheet.
+    var showGenerator = false
+    /// The generator's current value. Not stored anywhere; cleared on close and lock.
+    var generatedValue = ""
     var presentedSecret: PresentedSecret?
     /// Folder ids expanded in the sidebar tree.
     private(set) var expandedFolders: Set<String> = []
@@ -437,6 +448,30 @@ final class AppModel {
 
     /// Moves everything remembered by path along with a rename: the selection (keeping the open
     /// entry as it is), favorites, recents and expanded folders.
+    /// The fingerprint of the open entry's file when it was decrypted, for the editor.
+    var openEntryStampForEditing: FileStamp? { openEntryStamp }
+
+    /// Shows an entry the app just wrote, from the text it wrote: no second decryption (and
+    /// no passphrase prompt), and the fingerprint keeps the watcher from flagging the change.
+    func showSaved(_ path: String, content: PassEntry, stamp: FileStamp?) {
+        guard let node = nodeIndex[path] else { return }
+        reveal(inTree: path)
+        retargetingSelection = true
+        selection = path
+        retargetingSelection = false
+        decryptTask?.cancel()
+        concealAll()
+        entryMetadata = nil
+        entryHistory = []
+        showHistory = false
+        clearHistoryVersion()
+        detail = .loaded(node, .text(content))
+        openEntryStamp = stamp
+        entryChangedOnDisk = false
+        noteUsed(path)
+        Task { await loadMetadata(for: node) }
+    }
+
     /// Queues a rename the app is about to make, for the scan that first sees it.
     func expectRename(_ rename: PathRename) { pendingRenames.append(rename) }
 
@@ -1047,6 +1082,9 @@ final class AppModel {
         showHistory = false
         clearHistoryVersion()
         authenticatedUntil = nil
+        closeEditor()
+        showGenerator = false
+        generatedValue = ""
         if unlockRequiresAuthentication {
             isLocked = true
             lockReason = reason
@@ -1276,6 +1314,161 @@ extension AppModel {
         actionErrorTitle = title
         actionError = [error.localizedDescription, (error as? LocalizedError)?.recoverySuggestion]
             .compactMap { $0 }.joined(separator: "\n\n")
+    }
+}
+
+// MARK: - Adding and editing entries
+
+enum EntryEditorRequest: Identifiable {
+    case new(folder: String)
+    case edit(StoreNode)
+
+    var id: String {
+        switch self {
+        case .new(let folder): "new:" + folder
+        case .edit(let node): "edit:" + node.id
+        }
+    }
+}
+
+enum EntryEditError: Error, LocalizedError {
+    case changedOnDisk
+    case notEditable
+
+    var errorDescription: String? {
+        switch self {
+        case .changedOnDisk: "This entry was changed on disk after you started editing."
+        case .notEditable: "Only text entries can be edited."
+        }
+    }
+
+    var recoverySuggestion: String? {
+        switch self {
+        case .changedOnDisk: "Cancel, reload the entry, and make your changes again, so the other change isn’t lost."
+        case .notEditable: nil
+        }
+    }
+}
+
+/// Generator settings (not secret), in UserDefaults so they persist.
+enum GeneratorSettings {
+    static let mode = "generatorMode" // "password" or "passphrase"
+    static let length = "generatorLength"
+    static let uppercase = "generatorUppercase"
+    static let lowercase = "generatorLowercase"
+    static let digits = "generatorDigits"
+    static let symbols = "generatorSymbols"
+    static let avoidAmbiguous = "generatorAvoidAmbiguous"
+    static let words = "generatorWords"
+    static let separator = "generatorSeparator"
+    static let capitalize = "generatorCapitalize"
+    static let includeNumber = "generatorIncludeNumber"
+
+    static var defaults: [String: Any] {
+        let password = PasswordGenerator.Options()
+        let passphrase = PassphraseGenerator.Options()
+        return [mode: "password", length: password.length, uppercase: true, lowercase: true, digits: true,
+                symbols: true, avoidAmbiguous: false, words: passphrase.words, separator: passphrase.separator,
+                capitalize: false, includeNumber: false]
+    }
+
+    static var isPassphrase: Bool { UserDefaults.standard.string(forKey: mode) == "passphrase" }
+
+    static var passwordOptions: PasswordGenerator.Options {
+        let d = UserDefaults.standard
+        return .init(length: d.integer(forKey: length), uppercase: d.bool(forKey: uppercase), lowercase: d.bool(forKey: lowercase),
+                     digits: d.bool(forKey: digits), symbols: d.bool(forKey: symbols), avoidAmbiguous: d.bool(forKey: avoidAmbiguous))
+    }
+
+    static var passphraseOptions: PassphraseGenerator.Options {
+        let d = UserDefaults.standard
+        return .init(words: d.integer(forKey: words), separator: d.string(forKey: separator) ?? "-",
+                     capitalize: d.bool(forKey: capitalize), includeNumber: d.bool(forKey: includeNumber))
+    }
+
+    static func generate() -> (value: String, bits: Double) {
+        isPassphrase
+            ? (PassphraseGenerator.generate(passphraseOptions), PassphraseGenerator.entropy(passphraseOptions))
+            : (PasswordGenerator.generate(passwordOptions), PasswordGenerator.entropy(passwordOptions))
+    }
+}
+
+extension AppModel {
+    /// Opens the editor for a new entry in `folder`, with a generated password to start from.
+    func newEntry(in folder: String) {
+        Task {
+            guard await unlock() else { return }
+            editorDraft = EntryDraft(password: GeneratorSettings.generate().value)
+            editorStamp = nil
+            conceal(RevealKey.editorPassword)
+            entryEditor = .new(folder: folder)
+        }
+    }
+
+    /// Opens the editor for the open entry. It shows the password, so it counts as revealing.
+    func editCurrentEntry() {
+        guard case .loaded(let node, .text(let entry)) = detail else { return }
+        guard !entryChangedOnDisk else {
+            report("Reload Before Editing", EntryEditError.changedOnDisk)
+            return
+        }
+        let stamp = openEntryStampForEditing
+        whenAuthorized(.reveal, reason: "edit an entry") { model in
+            model.editorDraft = EntryDraft(text: entry.raw)
+            model.editorStamp = stamp
+            model.conceal(RevealKey.editorPassword)
+            model.entryEditor = .edit(node)
+        }
+    }
+
+    var canEditCurrentEntry: Bool {
+        if case .loaded(_, .text) = detail { return canEditStore && !isLocked }
+        return false
+    }
+
+    /// Clears the draft (it holds a secret) and closes the editor.
+    func closeEditor() {
+        entryEditor = nil
+        editorDraft = EntryDraft()
+        editorStamp = nil
+        generatedValue = ""
+        conceal(RevealKey.editorPassword)
+    }
+
+    /// Saves the draft with pass insert, then shows the saved entry without decrypting it again.
+    func saveEntry(named name: String, in folder: String) async throws {
+        guard let request = entryEditor else { return }
+        let draft = editorDraft
+        try draft.validate()
+        let path: String
+        let replacing: Bool
+        switch request {
+        case .new:
+            path = StoreEdit.join(folder, try StoreEdit.validateName(name))
+            replacing = false
+        case .edit(let node):
+            path = node.path
+            replacing = true
+        }
+        let file = try StorePaths.fileURL(forEntry: path, in: configuration.storeURL)
+        if replacing, let editorStamp, editorStamp.compare(with: file).changed { throw EntryEditError.changedOnDisk }
+
+        let text = draft.text
+        try await perform("Saving “\((path as NSString).lastPathComponent)”…") {
+            try await StoreEditor(configuration: self.configuration).insert(path, text: text, replacing: replacing)
+        }
+        let stamp = FileStamp.read(file)
+        closeEditor()
+        await reloadStore()
+        showSaved(path, content: EntryParser.parse(text: text), stamp: stamp)
+    }
+
+    /// Generates a new value for the generator sheet or the editor's generator.
+    @discardableResult
+    func regenerate() -> Double {
+        let (value, bits) = GeneratorSettings.generate()
+        generatedValue = value
+        return bits
     }
 }
 

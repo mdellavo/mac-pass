@@ -65,6 +65,22 @@ final class DemoDirector {
         save(window, "copied")
         model.demoHideCopyNotice()
 
+        // Entry editor and password generator.
+        model.editCurrentEntry()
+        await waitUntil { window.attachedSheet != nil }
+        await pause(0.8)
+        if let sheet = window.attachedSheet { save(sheet, "editor") }
+        model.closeEditor()
+        await waitUntil { window.attachedSheet == nil }
+        UserDefaults.standard.set("passphrase", forKey: GeneratorSettings.mode)
+        model.showGenerator = true
+        await waitUntil { window.attachedSheet != nil }
+        await pause(0.8)
+        if let sheet = window.attachedSheet { save(sheet, "generator") }
+        model.showGenerator = false
+        UserDefaults.standard.removeObject(forKey: GeneratorSettings.mode)
+        await waitUntil { window.attachedSheet == nil }
+
         // History: the oldest version, from before the entry was renamed.
         await waitUntil { self.model.entryHistory.count > 1 }
         model.showHistory = true
@@ -540,6 +556,76 @@ final class DemoDirector {
         check("tree shows the pulled rename", await treeShows { $0.contains("fastmail-old") && !$0.contains("fastmail") })
         check("nothing left to push or pull", await waitFor { self.model.gitStatus?.ahead == 0 && self.model.gitStatus?.behind == 0 })
         check("no errors reported", model.actionError == nil)
+
+        // Add and edit entries.
+        func decrypted(_ path: String) async -> String {
+            (try? await PassCLIDecryptor(configuration: model.configuration).decrypt(entry: path))
+                .map { String(decoding: $0, as: UTF8.self) } ?? ""
+        }
+        func loadedEntry(_ path: String) -> PassEntry? {
+            if case .loaded(let node, .text(let entry)) = model.detail, node.path == path { return entry }
+            return nil
+        }
+        model.newEntry(in: "Work")
+        check("new entry opens the editor", await waitFor { self.model.entryEditor != nil })
+        check("new entry starts with a generated password", model.editorDraft.password.count == 20)
+        model.editorDraft.details = "username: new-user\nurl: https://new.example\n\nCreated by the edit check.\n"
+        let created = model.editorDraft.text
+        await attempt("add an entry") { try await self.model.saveEntry(named: "newsite", in: "Work") }
+        check("editor closes and forgets the draft", model.entryEditor == nil && model.editorDraft == EntryDraft())
+        check("new entry is shown without decrypting again", loadedEntry("Work/newsite")?.username?.value == "new-user")
+        check("new entry is stored exactly", await decrypted("Work/newsite") == created)
+        check("pass committed the new entry", await lastSubject() == "Add given password for Work/newsite to store.")
+        check("tree shows the new entry", await treeShows { $0.contains("newsite") })
+
+        model.editCurrentEntry()
+        check("edit opens the editor with the entry", await waitFor { self.model.entryEditor != nil } && model.editorDraft.text == created)
+        model.editorDraft.password = PassphraseGenerator.generate(.init(words: 5))
+        let edited = model.editorDraft.text
+        await attempt("save an edit") { try await self.model.saveEntry(named: "", in: "") }
+        check("edit is stored exactly", await decrypted("Work/newsite") == edited)
+        check("edit is shown", loadedEntry("Work/newsite")?.password == model.currentEntry?.password && model.currentEntry?.raw == edited)
+        await pause(1.5)
+        check("saving doesn't flag the entry as changed on disk", !model.entryChangedOnDisk)
+
+        model.editCurrentEntry()
+        _ = await waitFor { self.model.entryEditor != nil }
+        model.editorDraft.password = "conflict"
+        let newsite = store.appendingPathComponent("Work/newsite.gpg")
+        try? FileManager.default.removeItem(at: newsite)
+        try? FileManager.default.copyItem(at: store.appendingPathComponent("Work/gitlab.gpg"), to: newsite)
+        do {
+            try await model.saveEntry(named: "", in: "")
+            check("refuses to overwrite a change made meanwhile", false)
+        } catch {
+            check("refuses to overwrite a change made meanwhile", error is EntryEditError)
+        }
+        model.closeEditor()
+
+        model.newEntry(in: "Work")
+        _ = await waitFor { self.model.entryEditor != nil }
+        do {
+            try await model.saveEntry(named: "gitlab", in: "Work")
+            check("refuses a new entry with a taken name", false)
+        } catch {
+            check("refuses a new entry with a taken name", (error as? StoreEditError) == .alreadyExists("Work/gitlab"))
+        }
+        model.lock(.manual)
+        check("locking closes the editor and clears the draft", model.entryEditor == nil && model.editorDraft == EntryDraft())
+        model.demoUnlock()
+
+        // Shortcuts that would clash with standard menu items.
+        var clashes: [String] = []
+        func scan(_ menu: NSMenu, _ path: String) {
+            for item in menu.items {
+                if let sub = item.submenu { scan(sub, path + item.title + " > ") }
+                let key = item.keyEquivalent.lowercased(), mods = item.keyEquivalentModifierMask.intersection([.command, .option, .shift, .control])
+                if ["n", "e", "g"].contains(key), mods == [.command] || (key == "g" && mods == [.command, .option]) { clashes.append(path + item.title) }
+            }
+        }
+        if let menu = NSApp.mainMenu { scan(menu, "") }
+        print("      ⌘N/⌘E/⌥⌘G items: \(clashes)")
+        check("⌘N, ⌘E and ⌥⌘G are used once each", Set(clashes).count == clashes.count && clashes.count == 3)
 
         print("edit check: \(failures == 0 ? "all passed" : "\(failures) failed")")
         exit(failures == 0 ? 0 : 1)

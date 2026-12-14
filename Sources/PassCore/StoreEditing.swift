@@ -122,6 +122,21 @@ public struct StoreEditor: Sendable {
         }
     }
 
+    /// Writes an entry through `pass insert --multiline`, which encrypts it for the folder's
+    /// `.gpg-id` and commits it. The text goes through stdin, never arguments. A new entry
+    /// (`replacing: false`) is refused if the name is taken; `--force` is always passed because
+    /// pass would otherwise read its "overwrite?" answer from the same stdin as the secret.
+    public func insert(_ path: String, text: String, replacing: Bool) async throws {
+        let file = try StorePaths.fileURL(forEntry: path, in: configuration.storeURL)
+        for component in path.split(separator: "/") { _ = try StoreEdit.validateName(String(component)) }
+        let exists = FileManager.default.fileExists(atPath: file.path)
+        if !replacing, exists || FileManager.default.fileExists(atPath: file.deletingPathExtension().path) {
+            throw StoreEditError.alreadyExists(path)
+        }
+        if replacing, !exists { throw PassError.entryNotFound(path) }
+        try await pass(["insert", "--multiline", "--force", path], input: Data(text.utf8))
+    }
+
     /// Creates an empty folder. Git does not track empty folders, so nothing is committed until
     /// an entry is added to it.
     public func createFolder(named rawName: String, in parent: String) throws -> String {
@@ -174,13 +189,13 @@ public struct StoreEditor: Sendable {
         return configuration.storeURL.appendingPathComponent(path, isDirectory: true)
     }
 
-    private func pass(_ arguments: [String]) async throws {
+    private func pass(_ arguments: [String], input: Data? = nil) async throws {
         guard let pass = configuration.tools.pass else { throw PassError.toolMissing("pass") }
         var env = configuration.processEnvironment()
         env["GIT_TERMINAL_PROMPT"] = "0"
         env["GIT_EDITOR"] = "true"
         // stdin is /dev/null: pass's `mv -i` and yes/no prompts read EOF and never overwrite.
-        let result = try await ProcessRunner.run(pass, arguments: arguments, environment: env)
+        let result = try await ProcessRunner.run(pass, arguments: arguments, environment: env, input: input)
         guard result.status == 0 else {
             let error = PassError.classify(status: result.status, stderr: result.stderrText, entryPath: arguments.last ?? "")
             if case .commandFailed(_, let message) = error {

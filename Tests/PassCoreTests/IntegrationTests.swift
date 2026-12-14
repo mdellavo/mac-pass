@@ -145,6 +145,46 @@ struct IntegrationTests {
         #expect(await subjects().first == "Local two")
     }
 
+    @Test func addsAndEditsEntries() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        try await sandbox.pass(["git", "init"])
+        try await sandbox.pass(["git", "config", "user.name", "Tester"])
+        try await sandbox.pass(["git", "config", "user.email", "tester@pass-macos.invalid"])
+        try await sandbox.pass(["git", "config", "commit.gpgsign", "false"])
+        let editor = StoreEditor(configuration: sandbox.config)
+        let decryptor = PassCLIDecryptor(configuration: sandbox.config)
+        func read(_ path: String) async throws -> String {
+            String(decoding: try await decryptor.decrypt(entry: path), as: UTF8.self)
+        }
+
+        // A new entry in a new folder, with a generated password and verbatim details.
+        let password = PasswordGenerator.generate(.init(length: 24))
+        let draft = EntryDraft(password: password, details: "user: alex\nurl: https://example.com\n\nA note.\n")
+        try await editor.insert("web/example", text: draft.text, replacing: false)
+        #expect(try await read("web/example") == draft.text)
+        await #expect(throws: StoreEditError.alreadyExists("web/example")) {
+            try await editor.insert("web/example", text: "x\n", replacing: false)
+        }
+
+        // Editing replaces it; an entry that doesn't exist can't be "edited".
+        var edited = EntryDraft(text: try await read("web/example"))
+        edited.password = PassphraseGenerator.generate(.init(words: 5))
+        try await editor.insert("web/example", text: edited.text, replacing: true)
+        #expect(try await read("web/example") == edited.text)
+        #expect(EntryParser.parse(text: try await read("web/example")).username?.value == "alex")
+        await #expect(throws: PassError.entryNotFound("web/missing")) {
+            try await editor.insert("web/missing", text: "x\n", replacing: true)
+        }
+
+        // Bad names are refused before pass runs; every write was committed.
+        await #expect(throws: StoreEditError.self) { try await editor.insert("web/.hidden", text: "x\n", replacing: false) }
+        await #expect(throws: PassError.self) { try await editor.insert("../escape", text: "x\n", replacing: false) }
+        let log = await GitInfo.git(["log", "--format=%s"], configuration: sandbox.config) ?? ""
+        #expect(log.components(separatedBy: "web/example").count - 1 == 2)
+        #expect(await GitSync.treeStatus(configuration: sandbox.config)?.isEmpty == true)
+    }
+
     @Test func deletesToTrashWithoutGit() async throws {
         let sandbox = try await TestSandbox.make()
         defer { sandbox.tearDown() }

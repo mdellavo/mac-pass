@@ -15,9 +15,9 @@ and your phone app keep working alongside it.
 
 ![Pass for macOS main window](docs/images/main.png)
 
-> **Status:** early development. You can browse, search, view, copy and type entries, organize the
-> store (rename, move, delete, new folders) and sync it with git. Editing entry contents comes later
-> in version 2. Screenshots use a demo store with made-up data.
+> **Status:** early development. You can browse, search, view, copy and type entries, add and edit
+> them with a password and passphrase generator, organize the store (rename, move, delete, new
+> folders) and sync it with git. Screenshots use a demo store with made-up data.
 
 ## Features
 
@@ -36,6 +36,11 @@ and your phone app keep working alongside it.
 - **Previews for binary entries**: images and PDFs stored with `pass insert -m < file`, shown from
   memory behind a reveal button
 - **Entry details**: path, modified date, last git commit and who the entry is encrypted for
+- **Add and edit entries** (⌘N, ⌘E): the password, plus every other line exactly as written (fields,
+  `otpauth://` lines, notes). Saved with `pass insert`, so it's encrypted for the folder's keys and
+  committed. Saving refuses to overwrite a change made elsewhere since you opened the entry.
+- **Password and passphrase generator** (⌥⌘G, or Generate… in the editor): random characters or random
+  words from a built-in list, with the strength in bits
 - **Organize the store**: rename, move (or drag and drop) and delete entries and folders, and create
   folders, from the context menu, the File menu or the toolbar
 - **Git sync**: commit, fetch, pull and push from the Git menu or the sync button under the tree, with
@@ -87,6 +92,7 @@ and your phone app keep working alongside it.
 | ![Entry history](docs/images/history.png) Entry history | ![Search filters](docs/images/search-filters.png) Search filters |
 | ![Expired password](docs/images/expired.png) Expiry warning | ![Image preview](docs/images/attachment.png) Binary entry preview |
 | ![Locked](docs/images/locked.png) Locked | ![Folder details](docs/images/folder.png) Folder details |
+| ![Entry editor](docs/images/editor.png) Entry editor | ![Password generator](docs/images/generator.png) Password generator |
 
 ## Install
 
@@ -168,6 +174,8 @@ the password and are never searched.
 | Add to or remove from favorites | ⌘D |
 | Lock, or unlock with Touch ID | ⌘L |
 | Refresh (rescan store, git details, changed entry) | ⌘R |
+| New entry, edit entry | ⌘N, ⌘E |
+| Generate a password | ⌥⌘G |
 | New folder | ⇧⌘N |
 | Delete the selected entry or folder | Delete (in the tree) |
 | Commit changes | ⌘K |
@@ -197,7 +205,7 @@ the password and are never searched.
 **Version 2 (editing)**
 - [x] Rename, move (with drag and drop) and delete entries and folders; new folders
 - [x] Git commit, fetch, pull and push, with git status in the tree
-- [ ] Add and edit entries, with a password and passphrase generator
+- [x] Add and edit entries, with a password and passphrase generator
 - [ ] Health report: weak, reused and old passwords, plus an opt-in check against Have I Been Pwned
 - [ ] Add SSH keys to `ssh-agent`; import from other password managers
 

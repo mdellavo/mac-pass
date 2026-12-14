@@ -142,6 +142,13 @@ struct EntryView: View {
                     .disabled(model.autoTypeTarget == nil)
                 }
                 ToolbarItem {
+                    Button { model.editCurrentEntry() } label: {
+                        Label("Edit", systemImage: "pencil")
+                    }
+                    .help("Edit this entry (⌘E)")
+                    .disabled(!model.canEditCurrentEntry)
+                }
+                ToolbarItem {
                     let favorite = model.isFavorite(node.path)
                     Button { model.toggleFavorite(node.path) } label: {
                         Label(favorite ? "Remove from Favorites" : "Add to Favorites",

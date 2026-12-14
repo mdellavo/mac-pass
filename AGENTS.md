@@ -10,8 +10,8 @@ passphrases itself. Passphrase prompts come from `gpg-agent` via `pinentry-mac`.
 
 - Distribution: Homebrew cask, Developer ID signed and notarized. **Not** the Mac App Store,
   so the app is not sandboxed (it must reach `~/.gnupg` and `gpg-agent`).
-- The app reads entries and organizes the store: rename, move, delete, new folders, and git commit,
-  fetch, pull and push. It does not yet create or edit entry contents (v2).
+- The app reads, adds and edits entries, generates passwords and passphrases, organizes the store
+  (rename, move, delete, new folders) and runs git commit, fetch, pull and push.
 
 ## Build and test
 
@@ -80,6 +80,18 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   including what the sidebar actually draws (rows rendered and read with Vision OCR).
 - **`StoreNode` equality compares the whole node, children included.** SwiftUI skips redrawing rows whose
   node is unchanged, so id-only equality left folders showing stale children after renames and moves.
+- **Entries are written with `pass insert --multiline --force`, text on stdin** (`StoreEditor.insert`). New
+  entries check the name is free first (without `--force`, pass would read its overwrite answer from the
+  same stdin as the secret). The editor keeps everything after the password line verbatim (`EntryDraft`,
+  including `\r\n`). Edits compare the file's `FileStamp` before saving and refuse if it changed. After saving,
+  `showSaved` shows the written text without decrypting again.
+- **The editor draft and generated values are secrets**: they live in `AppModel.editorDraft` and
+  `generatedValue`, not view state, and are cleared on close and on lock. The editor's password shows the
+  fixed `PassEntry.mask` until focused, its strength estimate only while editing or revealed, and its
+  details blur while the app is inactive. Opening the editor counts as revealing (`whenAuthorized(.reveal)`).
+  Generated values are shown in full on purpose: they are new and not stored yet.
+- **Generators use `SystemRandomNumberGenerator` and `random(in:)`** (`PasswordGenerator`,
+  `PassphraseGenerator`). `Wordlist` is written for this project; keep it unique, lowercase, 3 to 9 letters.
 - **Favorites and recents store entry paths only**, in UserDefaults. Never contents.
 - **TOTP codes are shown unmasked** (they expire), but the otpauth secret is never displayed
   except on purpose, as a setup QR code.
@@ -129,4 +141,5 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - v1.x: done. Auto-Type (`AutoType`, `AutoTyper`), entry history (`EntryHistory`), field search syntax
   (`SearchQuery`), tags and expiry (`TagsAndExpiry.swift`), binary previews (`BinaryContent`), Touch ID.
 - v2: done so far: rename, move (drag and drop), delete, new folders, git commit/fetch/pull/push, git
-  marks in the tree. Still to do: add and edit entries, password generator, health report, ssh-agent, import.
+  marks in the tree, unlock with Touch ID, add and edit entries, password and passphrase generator.
+  Still to do: health report, ssh-agent, import.

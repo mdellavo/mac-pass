@@ -33,6 +33,9 @@ struct PassForMacOSApp: App {
                 Divider()
             }
             CommandGroup(after: .newItem) {
+                Button("New Entry…") { model.newEntry(in: model.folderForNewItems) }
+                    .keyboardShortcut("n")
+                    .disabled(!model.canEditStore)
                 Button("New Folder…") { model.editRequest = .newFolder(parent: model.folderForNewItems) }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                     .disabled(!model.canEditStore)
@@ -87,6 +90,11 @@ struct PassForMacOSApp: App {
                 Button("Show Password in Large Type") { model.presentPasswordInLargeType() }
                     .keyboardShortcut("l", modifiers: [.command, .option])
                     .disabled(model.currentEntry == nil)
+                Button("Edit Entry…") { model.editCurrentEntry() }
+                    .keyboardShortcut("e")
+                    .disabled(!model.canEditCurrentEntry)
+                Button("Generate Password…") { model.showGenerator = true }
+                    .keyboardShortcut("g", modifiers: [.command, .option])
                 Button("Show History…") { model.showHistory = true }
                     .keyboardShortcut("h", modifiers: [.command, .shift])
                     .disabled(model.entryHistory.count < 2)
@@ -126,7 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var model: AppModel?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        UserDefaults.standard.register(defaults: SettingsKey.defaults)
+        UserDefaults.standard.register(defaults: SettingsKey.defaults.merging(GeneratorSettings.defaults) { a, _ in a })
         // Also needed when the binary runs outside an .app bundle (swift run).
         NSApp.setActivationPolicy(UserDefaults.standard.bool(forKey: SettingsKey.showInDock) ? .regular : .accessory)
         NSApp.activate()
