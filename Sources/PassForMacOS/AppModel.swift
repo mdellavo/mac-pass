@@ -371,6 +371,8 @@ final class AppModel {
     /// Re-reads settings from UserDefaults, then rescans and rechecks.
     func applySettings() {
         (configuration, backend) = Self.loadSettings()
+        // Pending force pushes belong to a store.
+        pendingForcePush = Self.loadPendingForcePush()
         selection = nil
         clearDetail()
         cancelContentSearch()
@@ -1851,17 +1853,24 @@ extension AppModel {
         }
         let sync = GitSync(configuration: configuration)
         guard storeActivity == nil else { throw StoreEditError.failed("Wait for “\(storeActivity ?? "")” to finish.") }
+        // Whatever happens, show the store as it is afterwards.
+        defer { Task { await reloadStore() } }
         storeActivity = "Erasing “\(entry.name)” from history…"
         let result: ScrubResult
         do {
             result = try await sync.scrub(plan)
             storeActivity = nil
+        } catch ScrubError.incomplete(let message) {
+            // The history was rewritten before the failure: the push still has to happen.
+            storeActivity = nil
+            if let push = plan.forcePush { setPendingForcePush(push) }
+            if selection == entry.id { selection = DeletedEntry.trashID }
+            throw ScrubError.incomplete(message)
         } catch {
             storeActivity = nil
             throw error
         }
         if selection == entry.id { selection = DeletedEntry.trashID }
-        defer { Task { await reloadStore() } }
         guard let push = result.forcePush else { return .done(result) }
         setPendingForcePush(push)
         do {

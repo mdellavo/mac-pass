@@ -55,7 +55,8 @@ and your phone app keep working alongside it.
 - **Delete Permanently** (in Recently Deleted): erases an entry from the store's git history, including
   names it had before a `pass mv`, then force pushes with a lease (only if nobody pushed since). It
   shows exactly what will change, asks you to type the entry's name and for Touch ID, and refuses while
-  there are uncommitted changes or commits to pull. Backups and other clones keep their copies.
+  there are uncommitted changes or commits to pull. Only the current branch is rewritten: if another
+  branch, tag or stash holds the entry, it says so and stops. Backups and other clones keep their copies.
 - **Git sync**: one Sync step (⌃⌘K, or click the sync button under the tree) pulls, then pushes; it only
   fast-forwards and stops before pushing if both sides changed. Commit, fetch, pull and push are there too,
   in the Git menu and the button's menu, with

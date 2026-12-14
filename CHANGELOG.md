@@ -6,6 +6,22 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
 
 ## [Unreleased]
 
+### Fixed
+Delete Permanently, from a code review:
+- It could erase a different entry's history: the entry it was copied from with `pass cp`. It now
+  follows only `pass mv` renames, never copies.
+- It no longer deletes your git stashes. Only the rewritten branch's history log is cleared.
+- It fetches before checking, and checks the branch and the remote again right before rewriting.
+  Before, if someone had pushed since the last fetch, the store could end up stuck in a state no
+  pull or push could fix.
+- Only the current branch is rewritten. If another branch, tag, remote branch or stash also holds
+  the entry, it says where and stops, instead of reporting success while copies remain. Other
+  branches and tags keep their commit IDs, so fetching no longer fails with "would clobber
+  existing tag" afterwards.
+- If cleaning up fails after the rewrite, the force push is still offered, and the tree is
+  refreshed.
+- A pending force push no longer carries over to a different store.
+
 ## [0.4.0] - 2026-12-14
 
 ### Added

@@ -118,7 +118,10 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   type a secret must use them (`sensitive: true` for copies).
 - **Permanent deletion is the only history rewrite** (`GitSync.planScrub`, `scrub`, `forcePush`). It runs
   only from `ScrubSheet`, after the plan is shown, the entry's name is typed and `authenticate` succeeds. It
-  refuses with uncommitted changes, commits to pull, a merge or rebase in progress, or a detached HEAD;
+  fetches first and refuses with uncommitted changes, commits to pull, a merge or rebase in progress, a
+  detached HEAD, or any other branch, tag, remote branch or stash containing the entry (only the current
+  branch is rewritten, and only its and HEAD's reflogs are expired: never `--all`, which holds stashes);
+  it checks HEAD and the remote again right before rewriting; follows `pass mv` but never a copy;
   never touches a path in HEAD (so never a current entry) or a copy's source; passes paths to
   `filter-branch` as environment variables with `GIT_LITERAL_PATHSPECS`; then deletes `refs/original`,
   expires reflogs and prunes. The force push is `--force-with-lease` pinned to the remote commit seen

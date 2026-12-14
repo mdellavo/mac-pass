@@ -231,7 +231,7 @@ struct ScrubSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             let names = plan.paths.map { String($0.dropLast(4)) }.joined(separator: ", ")
             point("clock.arrow.circlepath",
-                  "Removes \(names) from \(plan.commitsToRewrite) commit\(plan.commitsToRewrite == 1 ? "" : "s") on \(plan.branch) and its tags. Commits that only changed this entry are dropped, and later commits get new IDs.")
+                  "Removes \(names) from \(plan.commitsToRewrite) commit\(plan.commitsToRewrite == 1 ? "" : "s") on \(plan.branch), the only branch that changes. Commits that only changed this entry are dropped, and later commits get new IDs.")
             if !plan.skippedInUse.isEmpty {
                 point("checkmark.shield",
                       "Leaves the history of \(plan.skippedInUse.map { String($0.dropLast(4)) }.joined(separator: ", ")) alone: a current entry uses that name.")

@@ -312,6 +312,112 @@ struct IntegrationTests {
         #expect(remoteHead == theirs)
     }
 
+    @Test func permanentDeletionSafeguards() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        let config = sandbox.config
+        @discardableResult
+        func git(_ args: [String], in dir: URL? = nil) async throws -> String {
+            let result = try await ProcessRunner.run(config.tools.git!, arguments: ["-C", (dir ?? config.storeURL).path] + args,
+                                                     environment: config.processEnvironment())
+            return result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        try await sandbox.pass(["git", "init"])
+        for (key, value) in [("user.name", "Tester"), ("user.email", "tester@pass-macos.invalid"), ("commit.gpgsign", "false")] {
+            try await sandbox.pass(["git", "config", key, value])
+        }
+        let remote = sandbox.root.appendingPathComponent("remote.git")
+        let other = sandbox.root.appendingPathComponent("other")
+        try await git(["init", "--quiet", "--bare", remote.path], in: sandbox.root)
+        let editor = StoreEditor(configuration: config)
+        let sync = GitSync(configuration: config)
+        func node(_ path: String) -> StoreNode {
+            StoreNode(kind: .entry, name: (path as NSString).lastPathComponent, path: path, children: nil, entryCount: 1)
+        }
+        func deleted(_ path: String) async throws -> DeletedEntry {
+            try #require(await DeletedEntries.list(configuration: config).first { $0.path == path })
+        }
+
+        // A tag and a branch from before any of this, which must keep their commit IDs.
+        try await sandbox.insert("base", "base\n")
+        try await git(["tag", "v0"])
+        try await git(["branch", "untouched"])
+        let branch = try await git(["symbolic-ref", "--short", "HEAD"])
+        try await sandbox.pass(["git", "remote", "add", "origin", remote.path])
+        try await sandbox.pass(["git", "push", "--quiet", "-u", "origin", branch, "v0"])
+        try await git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/\(branch)"])
+        let v0 = try await git(["rev-parse", "v0"]), untouched = try await git(["rev-parse", "untouched"])
+
+        // 1. pass cp a b (same key: an exact copy, which git log --follow follows), then delete both.
+        try await sandbox.insert("a", "a-secret\n")
+        try await editor.copy(node("a"), to: "b")
+        try await editor.delete(node("a"))
+        try await editor.delete(node("b"))
+        try await git(["push", "--quiet"])
+        let planB = try await sync.planScrub(try await deleted("b"))
+        #expect(planB.paths == ["b.gpg"], "a copy's source must never be erased")
+
+        // 2. A stash keeps old commits reachable: refuse, and leave it alone.
+        try await sandbox.insert("base", "base-2\n")
+        try Data("dirty".utf8).write(to: config.storeURL.appendingPathComponent("base.gpg"))
+        try await git(["stash", "--quiet"])
+        await #expect(throws: ScrubError.elsewhere(["a stash"])) { try await sync.planScrub(try await deleted("b")) }
+        let stashes = try await git(["stash", "list"])
+        #expect(!stashes.isEmpty)
+        try await git(["stash", "drop", "--quiet"])
+        try await git(["push", "--quiet"])
+
+        // 6. Another branch, tag or remote branch holding the entry: refuse, naming it.
+        try await git(["branch", "backup"])
+        await #expect(throws: ScrubError.elsewhere(["branch backup"])) { try await sync.planScrub(try await deleted("b")) }
+        try await git(["branch", "-D", "backup"])
+        try await git(["tag", "v1"])
+        await #expect(throws: ScrubError.elsewhere(["tag v1"])) { try await sync.planScrub(try await deleted("b")) }
+        try await git(["tag", "-d", "v1"])
+        try await git(["push", "--quiet", "origin", "HEAD:refs/heads/old"])
+        try await git(["fetch", "--quiet"])
+        await #expect(throws: ScrubError.elsewhere(["remote branch origin/old"])) { try await sync.planScrub(try await deleted("b")) }
+        try await git(["push", "--quiet", "origin", ":refs/heads/old"])
+        try await git(["fetch", "--quiet", "--prune"])
+
+        // 3. Someone pushed since the last fetch: the plan fetches and sees it.
+        try await git(["clone", "--quiet", remote.path, other.path], in: sandbox.root)
+        func pushElsewhere(_ name: String) async throws {
+            try await git(["pull", "--quiet", "--ff-only"], in: other)
+            try Data(name.utf8).write(to: other.appendingPathComponent(name + ".gpg"))
+            try await git(["add", "."], in: other)
+            try await git(["-c", "user.name=O", "-c", "user.email=o@pass-macos.invalid", "-c", "commit.gpgsign=false",
+                           "commit", "--quiet", "-m", name], in: other)
+            try await git(["push", "--quiet"], in: other)
+        }
+        try await pushElsewhere("theirs-1")
+        await #expect(throws: ScrubError.behindUpstream(1)) { try await sync.planScrub(try await deleted("b")) }
+        try await git(["merge", "--quiet", "--ff-only", "@{upstream}"])
+        // ...and between the plan and the rewrite: nothing is rewritten.
+        let plan = try await sync.planScrub(try await deleted("b"))
+        try await pushElsewhere("theirs-2")
+        let headBefore = try await git(["rev-parse", "HEAD"])
+        await #expect(throws: ScrubError.storeChanged) { try await sync.scrub(plan) }
+        #expect(try await git(["rev-parse", "HEAD"]) == headBefore)
+        try await git(["merge", "--quiet", "--ff-only", "@{upstream}"])
+
+        // 7, 8. A successful scrub rewrites only the current branch: the old branch and tag keep their
+        // IDs, origin/HEAD doesn't count as another place, and fetching still works afterwards.
+        let fresh = try await sync.planScrub(try await deleted("b"))
+        let result = try await sync.scrub(fresh)
+        try await sync.forcePush(try #require(result.forcePush))
+        let v0After = try await git(["rev-parse", "v0"]), untouchedAfter = try await git(["rev-parse", "untouched"])
+        #expect(v0After == v0)
+        #expect(untouchedAfter == untouched)
+        let bHistory = try await git(["log", "--all", "--format=%H", "--", "b.gpg"])
+        let aHistory = try await git(["log", "--all", "--format=%H", "--", "a.gpg"])
+        #expect(bHistory.isEmpty)
+        #expect(!aHistory.isEmpty, "a's history is a different entry's")
+        try await sync.fetch()
+        let status = try await git(["status", "--porcelain", "--branch"])
+        #expect(!status.contains("["), "in step with the remote after fetching")
+    }
+
     @Test func syncsPullThenPush() async throws {
         let sandbox = try await TestSandbox.make()
         defer { sandbox.tearDown() }
