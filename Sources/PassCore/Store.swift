@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// A folder or entry in the password store. Holds no secrets: only names derived from paths.
@@ -160,4 +161,31 @@ public struct GPGIDFile: Sendable, Equatable {
     /// Folder that holds the `.gpg-id`, `""` for the store root.
     public let folderPath: String
     public let recipients: [String]
+}
+
+/// A fingerprint of an entry's encrypted file, to tell whether it changed on disk since it was
+/// decrypted. Size and modification time are compared first; the SHA-256 of the (encrypted)
+/// bytes settles it when they differ, so a rewrite with the same contents is not a change.
+public struct FileStamp: Sendable, Equatable {
+    public let size: Int
+    public let modified: Date
+    public let digest: Data
+
+    public static func read(_ url: URL) -> FileStamp? {
+        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return FileStamp(size: values.fileSize ?? data.count, modified: values.contentModificationDate ?? .distantPast,
+                         digest: Data(SHA256.hash(data: data)))
+    }
+
+    /// Whether the file now differs from this stamp. Returns the new stamp when only the
+    /// timestamp moved (same bytes), so the caller can keep it.
+    public func compare(with url: URL) -> (changed: Bool, updated: FileStamp?) {
+        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else {
+            return (true, nil)
+        }
+        if values.fileSize == size, values.contentModificationDate == modified { return (false, nil) }
+        guard let now = FileStamp.read(url) else { return (true, nil) }
+        return now.digest == digest ? (false, now) : (true, now)
+    }
 }

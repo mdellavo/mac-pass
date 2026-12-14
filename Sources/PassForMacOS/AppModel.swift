@@ -100,6 +100,8 @@ enum DetailState {
     case loaded(StoreNode, DecryptedContent)
     case failed(StoreNode, PassError)
     case locked(StoreNode, LockReason)
+    /// The selected entry or folder was deleted or moved out of the store.
+    case removed(name: String, wasFolder: Bool)
 }
 
 /// Progress of the opt-in search inside entries.
@@ -193,8 +195,10 @@ final class AppModel {
     private(set) var autoTypeTarget: NSRunningApplication?
 
     var selection: StoreNode.ID? {
-        didSet { if selection != oldValue { selectionChanged() } }
+        didSet { if selection != oldValue && !retargetingSelection { selectionChanged() } }
     }
+    /// True when the open entry's file changed on disk after it was decrypted.
+    private(set) var entryChangedOnDisk = false
     var searchText = "" {
         didSet { if searchText != oldValue { cancelContentSearch() } }
     }
@@ -207,6 +211,15 @@ final class AppModel {
     @ObservationIgnored private var nodeIndex: [String: StoreNode] = [:]
     @ObservationIgnored private var decryptTask: Task<Void, Never>?
     @ObservationIgnored private var historyTask: Task<Void, Never>?
+    /// Set while a rename moves the selection, so the open entry is kept, not decrypted again.
+    @ObservationIgnored private var retargetingSelection = false
+    /// Fingerprint of the open entry's encrypted file when it was decrypted.
+    @ObservationIgnored private var openEntryStamp: FileStamp?
+    @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    @ObservationIgnored private var reloadAgain = false
+    @ObservationIgnored private var gitRefreshTask: Task<Void, Never>?
+    /// Renames not yet applied to finished content-search results (they need the new tree).
+    @ObservationIgnored private var pendingResultRenames: [PathRename] = []
     /// After Touch ID succeeds, it is not asked for again until this time (or a lock).
     @ObservationIgnored private var authenticatedUntil: Date?
     @ObservationIgnored private var authenticationInFlight: Task<Bool, Never>?
@@ -297,25 +310,154 @@ final class AppModel {
             self.snapshot = snapshot
             nodeIndex = snapshot.index()
             storeError = nil
-            if let selection, nodeIndex[selection] == nil {
-                self.selection = nil
-                clearDetail()
+            remapContentSearchResults()
+            if let selection {
+                if let node = nodeIndex[selection] {
+                    retargetDetail(to: node)
+                    checkOpenEntryOnDisk()
+                } else {
+                    let wasFolder = selection.hasSuffix("/")
+                    let name = (wasFolder ? String(selection.dropLast()) : selection).split(separator: "/").last.map(String.init) ?? selection
+                    self.selection = nil
+                    detail = .removed(name: name, wasFolder: wasFolder)
+                }
             }
             gitStatus = await GitInfo.status(configuration: configuration)
         } catch {
             gitStatus = nil
             snapshot = nil
             nodeIndex = [:]
-            storeError = error.localizedDescription
+            var isFolder: ObjCBool = false
+            if !FileManager.default.fileExists(atPath: configuration.storeURL.path, isDirectory: &isFolder) || !isFolder.boolValue {
+                storeError = "The password store folder \((configuration.storeURL.path as NSString).abbreviatingWithTildeInPath) was moved, renamed or deleted. Put it back or choose another in Settings, then refresh."
+            } else {
+                storeError = error.localizedDescription
+            }
+            selection = nil
             clearDetail()
         }
+    }
+
+    /// Checks everything again: re-arms the file watcher (following a re-pointed symlink),
+    /// rescans the store, refreshes git details and the setup check, and decrypts the open entry
+    /// again if its file changed on disk.
+    func refresh() async {
+        watchStore()
+        await reloadStore()
+        await runDiagnostics()
+        if entryChangedOnDisk {
+            retry()
+        } else if let node = openNode {
+            await loadMetadata(for: node)
+        }
+    }
+
+    /// The entry or folder currently shown, if any.
+    private var openNode: StoreNode? {
+        switch detail {
+        case .folder(let node), .loading(let node), .loaded(let node, _), .failed(let node, _), .locked(let node, _): node
+        case .empty, .removed: nil
+        }
+    }
+
+    // MARK: Store changes
+
+    private func storeDidChange(_ change: StoreChange) {
+        if !change.renames.isEmpty { applyRenames(change.renames) }
+        if change.rootChanged { watchStore() } // re-arm on the configured path
+        if change.entriesChanged || change.rootChanged || change.needsFullRescan {
+            scheduleReload()
+        } else if change.gitChanged {
+            scheduleGitRefresh()
+        }
+    }
+
+    /// Reloads one at a time; changes that arrive during a reload trigger one more.
+    private func scheduleReload() {
+        if reloadTask != nil { reloadAgain = true; return }
+        reloadTask = Task { [weak self] in
+            repeat {
+                self?.reloadAgain = false
+                await self?.reloadStore()
+            } while self?.reloadAgain == true
+            self?.reloadTask = nil
+        }
+    }
+
+    /// A commit, fetch or push only touches `.git`: refresh the git line and the open entry's
+    /// history, at most about once a second.
+    private func scheduleGitRefresh() {
+        guard gitRefreshTask == nil else { return }
+        gitRefreshTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self else { return }
+            self.gitStatus = await GitInfo.status(configuration: self.configuration)
+            if let node = self.openNode, node.kind == .entry { await self.loadMetadata(for: node) }
+            self.gitRefreshTask = nil
+        }
+    }
+
+    /// Moves everything remembered by path along with a rename: the selection (keeping the open
+    /// entry as it is), favorites, recents and expanded folders.
+    private func applyRenames(_ renames: [PathRename]) {
+        func follow(_ id: String) -> String { PathRename.apply(renames, to: id) }
+        func unique(_ ids: [String]) -> [String] { var seen = Set<String>(); return ids.filter { seen.insert($0).inserted } }
+        let movedFavorites = unique(favorites.map(follow))
+        if movedFavorites != favorites { favorites = movedFavorites }
+        let movedRecents = unique(recents.map(follow))
+        if movedRecents != recents { recents = movedRecents }
+        expandedFolders = Set(expandedFolders.map(follow))
+        if let selection {
+            let moved = follow(selection)
+            if moved != selection {
+                retargetingSelection = true
+                self.selection = moved
+                retargetingSelection = false
+                reveal(inTree: moved)
+            }
+        }
+        if case .finished = contentSearch { pendingResultRenames += renames }
+    }
+
+    /// Points the detail at the node with the new path after a rename, keeping its contents.
+    private func retargetDetail(to node: StoreNode) {
+        guard let current = openNode, current.path != node.path || current.kind != node.kind else { return }
+        switch detail {
+        case .folder: detail = .folder(node)
+        case .loaded(_, let content): detail = .loaded(node, content)
+        case .failed(_, let error): detail = .failed(node, error)
+        case .locked(_, let reason): detail = .locked(node, reason)
+        case .loading, .empty, .removed: return
+        }
+        if node.kind == .entry { Task { await loadMetadata(for: node) } }
+    }
+
+    /// Shows the "changed on disk" banner when the open entry's encrypted file differs from
+    /// the one that was decrypted.
+    private func checkOpenEntryOnDisk() {
+        guard case .loaded(let node, _) = detail, let stamp = openEntryStamp,
+              let url = try? StorePaths.fileURL(forEntry: node.path, in: configuration.storeURL) else { return }
+        let (changed, updated) = stamp.compare(with: url)
+        if let updated, !changed { openEntryStamp = updated }
+        if changed { entryChangedOnDisk = true }
+    }
+
+    private func remapContentSearchResults() {
+        guard case .finished(let results, let failures) = contentSearch else { pendingResultRenames = []; return }
+        let renames = pendingResultRenames
+        pendingResultRenames = []
+        let remapped = results.compactMap { result -> ContentSearchResult? in
+            guard let node = nodeIndex[PathRename.apply(renames, to: result.node.id)] else { return nil }
+            return ContentSearchResult(node: node, matches: result.matches)
+        }
+        if remapped != results { contentSearch = .finished(results: remapped, failures: failures) }
     }
 
     /// Rescans when files in the store change (pass in Terminal, git pull, sync tools).
     private func watchStore() {
         watcher?.stop()
-        let watcher = StoreWatcher(url: configuration.storeURL) { [weak self] in
-            Task { @MainActor in await self?.reloadStore() }
+        let watcher = StoreWatcher(url: configuration.storeURL) { [weak self] change in
+            Task { @MainActor in self?.storeDidChange(change) }
         }
         watcher.start()
         self.watcher = watcher
@@ -332,6 +474,8 @@ final class AppModel {
         decryptTask = nil
         concealAll()
         entryMetadata = nil
+        entryChangedOnDisk = false
+        openEntryStamp = nil
         entryHistory = []
         showHistory = false
         clearHistoryVersion()
@@ -354,6 +498,8 @@ final class AppModel {
 
     private func decrypt(_ node: StoreNode) {
         detail = .loading(node)
+        entryChangedOnDisk = false
+        openEntryStamp = (try? StorePaths.fileURL(forEntry: node.path, in: configuration.storeURL)).flatMap(FileStamp.read)
         let decryptor = makeDecryptor()
         decryptTask = Task { [weak self] in
             do {

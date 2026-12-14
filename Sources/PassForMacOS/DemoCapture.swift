@@ -23,6 +23,9 @@ final class DemoDirector {
     }
 
     func run() async {
+        if ProcessInfo.processInfo.environment["PASS_MACOS_DEMO_SCENARIO"] == "watch-check" {
+            return await watchCheck()
+        }
         try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         await waitUntil { self.model.snapshot != nil && self.mainWindow != nil }
         guard let window = mainWindow else { return finish("no main window") }
@@ -171,6 +174,79 @@ final class DemoDirector {
         }
 
         finish("done")
+    }
+
+    // MARK: Watch check
+
+    /// Changes the demo store on disk the way other tools would, and checks the app follows.
+    private func watchCheck() async {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool) {
+            print("\(ok ? "PASS" : "FAIL")  \(name)")
+            if !ok { failures += 1 }
+        }
+        func waitFor(_ condition: @escaping @MainActor () -> Bool) async -> Bool {
+            await waitUntil(timeout: 8, condition)
+            return condition()
+        }
+        let fm = FileManager.default
+        let store = model.configuration.storeURL
+        await waitUntil { self.model.snapshot != nil }
+        if !model.isFavorite("Work/github") { model.toggleFavorite("Work/github") }
+        model.setExpanded("Work/", true)
+        await open("Work/github")
+        let loaded: Bool = { if case .loaded = self.model.detail { true } else { false } }()
+        check("opens Work/github", loaded)
+
+        // A folder renamed in Finder or with `mv`.
+        try? fm.moveItem(at: store.appendingPathComponent("Work"), to: store.appendingPathComponent("Job"))
+        check("selection follows a folder rename", await waitFor { self.model.selection == "Job/github" })
+        check("tree shows the new folder", await waitFor { self.model.snapshot?.entries.contains { $0.path == "Job/github" } == true })
+        check("open entry stays decrypted", { if case .loaded(let node, _) = self.model.detail { node.path == "Job/github" } else { false } }())
+        check("favorite follows", model.isFavorite("Job/github") && !model.isFavorite("Work/github"))
+        check("expanded folder follows", model.expandedFolders.contains("Job/"))
+        check("no change banner after a plain rename", !model.entryChangedOnDisk)
+
+        // An entry renamed within its folder.
+        try? fm.moveItem(at: store.appendingPathComponent("Job/github.gpg"), to: store.appendingPathComponent("Job/gh.gpg"))
+        check("selection follows an entry rename", await waitFor { self.model.selection == "Job/gh" })
+
+        // The same bytes rewritten (a checkout): not a change.
+        let file = store.appendingPathComponent("Job/gh.gpg")
+        if let bytes = try? Data(contentsOf: file) {
+            try? await Task.sleep(for: .seconds(1.1)) // a new modification time
+            try? bytes.write(to: file)
+        }
+        await pause(2)
+        check("rewriting identical bytes is not a change", !model.entryChangedOnDisk)
+
+        // Different ciphertext (edited, or re-encrypted by pass mv).
+        try? fm.removeItem(at: file)
+        try? fm.copyItem(at: store.appendingPathComponent("Job/gitlab.gpg"), to: file)
+        check("banner when the file changes", await waitFor { self.model.entryChangedOnDisk })
+        model.retry()
+        await waitForEntry()
+        check("reload clears the banner", !model.entryChangedOnDisk)
+
+        // Deleted.
+        try? fm.removeItem(at: file)
+        check("deleted entry shows Removed", await waitFor { if case .removed = self.model.detail { true } else { false } })
+
+        // Refresh after a change it could not see as a rename (copy then delete).
+        try? fm.copyItem(at: store.appendingPathComponent("Job/vpn.gpg"), to: store.appendingPathComponent("Job/vpn2.gpg"))
+        await model.refresh()
+        check("refresh rescans", model.snapshot?.entries.contains { $0.path == "Job/vpn2" } == true)
+
+        // The store folder itself moved away, then back.
+        let aside = store.deletingLastPathComponent().appendingPathComponent("store-aside")
+        try? fm.moveItem(at: store, to: aside)
+        check("missing store is reported", await waitFor { self.model.storeError?.contains("moved, renamed or deleted") == true })
+        try? fm.moveItem(at: aside, to: store)
+        await model.refresh()
+        check("refresh recovers the store", model.storeError == nil && model.snapshot != nil)
+
+        print("watch check: \(failures == 0 ? "all passed" : "\(failures) failed")")
+        exit(failures == 0 ? 0 : 1)
     }
 
     // MARK: Steps

@@ -145,6 +145,11 @@ public struct ContentSearchResult: Identifiable, Sendable, Equatable {
     public let node: StoreNode
     public let matches: [ContentMatch]
     public var id: StoreNode.ID { node.id }
+
+    public init(node: StoreNode, matches: [ContentMatch]) {
+        self.node = node
+        self.matches = matches
+    }
 }
 
 /// Searches inside decrypted entries. Only non-sensitive text is searched (usernames,

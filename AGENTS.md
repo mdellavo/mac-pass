@@ -70,6 +70,10 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - **Favorites and recents store entry paths only**, in UserDefaults. Never contents.
 - **TOTP codes are shown unmasked** (they expire), but the otpauth secret is never displayed
   except on purpose, as a setup QR code.
+- **Store changes are followed, not guessed** (`StoreWatcher`, `StoreChange`): FSEvents rename pairs move
+  the selection, favorites, recents and expanded folders (`PathRename.apply`). A changed entry file shows a
+  banner (`FileStamp`); the app never decrypts again on its own, which could prompt for a passphrase.
+  `scripts/capture-screenshots.sh` with `PASS_MACOS_DEMO_SCENARIO=watch-check` tests this end to end.
 - **Leave ⌘C alone** so it still copies selected text. Entry shortcuts use ⇧⌘C and ⌥⌘C.
 - **Search filters never touch secrets** (`SearchQuery`): filters on passwords, secret fields or OTP
   secrets are refused, and only `folder:` runs without decrypting.

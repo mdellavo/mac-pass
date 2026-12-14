@@ -29,10 +29,10 @@ struct ContentView: View {
                 }
                 .help("Clear decrypted contents (⌘L)")
                 .disabled(!model.hasDecryptedContent)
-                Button { Task { await model.reloadStore() } } label: {
-                    Label("Reload", systemImage: "arrow.clockwise")
+                Button { Task { await model.refresh() } } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
                 }
-                .help("Reload the password store (⌘R)")
+                .help("Rescan the store, refresh git details and reload a changed entry (⌘R)")
                 .disabled(model.isScanning)
             }
         }

@@ -117,6 +117,7 @@ struct QuickAccessView: View {
                 Menu {
                     Button("Lock") { model.lock(.manual) }
                         .disabled(!model.hasDecryptedContent)
+                    Button("Refresh") { Task { await model.refresh() } }
                     SettingsLink { Text("Settings…") }
                     Divider()
                     Button("Quit Pass for macOS") { NSApp.terminate(nil) }

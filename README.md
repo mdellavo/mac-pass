@@ -35,6 +35,9 @@ and your phone app keep working alongside it.
 - **Previews for binary entries**: images and PDFs stored with `pass insert -m < file`, shown from
   memory behind a reveal button
 - **Entry details**: path, modified date, last git commit and who the entry is encrypted for
+- **Live updates** when other tools change the store (`pass`, Finder, `git pull`, a sync app). Renamed
+  or moved entries and folders keep their selection, favorite and expanded state; an open entry that
+  changes on disk offers to reload; Refresh (⌘R) rescans everything
 - **Large Type** (⌥⌘L) and **QR code** views for typing a password on another device
 
 ### Find things fast
@@ -155,7 +158,7 @@ the password and are never searched.
 | Show raw contents | ⌥⌘U |
 | Add to or remove from favorites | ⌘D |
 | Lock | ⌘L |
-| Reload store | ⌘R |
+| Refresh (rescan store, git details, changed entry) | ⌘R |
 | In Quick Access: copy password, username or code, Auto-Type, or open the entry | ↩, ⌥↩, ⌃↩, ⇧↩, ⌘↩ |
 
 ## Roadmap

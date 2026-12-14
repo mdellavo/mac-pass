@@ -33,7 +33,7 @@ struct PassForMacOSApp: App {
                 Divider()
             }
             CommandGroup(after: .toolbar) {
-                Button("Reload Store") { Task { await model.reloadStore() } }
+                Button("Refresh") { Task { await model.refresh() } }
                     .keyboardShortcut("r")
             }
             // ⌘C is left alone so it still copies selected text.

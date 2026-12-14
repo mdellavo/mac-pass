@@ -59,7 +59,34 @@ struct DetailView: View {
             .navigationTitle(node.name)
         case .loaded(let node, let content):
             EntryView(node: node, content: content)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if model.entryChangedOnDisk { ChangedOnDiskBanner() }
+                }
+        case .removed(let name, let wasFolder):
+            ContentUnavailableView {
+                Label(wasFolder ? "Folder Removed" : "Entry Removed", systemImage: "questionmark.folder")
+            } description: {
+                Text("“\(name)” was deleted or moved out of the store.")
+            }
         }
+    }
+}
+
+/// "This entry changed on disk" with a button to decrypt it again.
+struct ChangedOnDiskBanner: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.triangle.2.circlepath.circle.fill").foregroundStyle(.orange)
+            Text("This entry was changed or re-encrypted on disk since you opened it.")
+            Spacer()
+            Button("Reload") { model.retry() }
+        }
+        .font(.callout)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.bar)
     }
 }
 

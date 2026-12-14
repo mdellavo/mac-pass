@@ -3,6 +3,10 @@
 # Uses a debug build with its own bundle id, so your Pass for macOS settings are not touched.
 #
 # Usage: scripts/capture-screenshots.sh [output-dir]   (default: docs/images)
+#
+# With PASS_MACOS_DEMO_SCENARIO=watch-check it instead checks how the app follows changes made
+# to the store on disk (renames, edits, deletions), prints PASS/FAIL lines and exits non-zero on
+# a failure. No images are written.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="$(mkdir -p "${1:-docs/images}" && cd "${1:-docs/images}" && pwd)"
@@ -21,7 +25,9 @@ cp -R "dist/Pass for macOS.app" "$APP"
 codesign --force --sign - "$APP" 2>/dev/null
 defaults delete io.github.mdellavo.pass-macos.demo 2>/dev/null || true
 
+STATUS=0
 GNUPGHOME="$WORK/gnupg" PASSWORD_STORE_DIR="$WORK/store" PASS_MACOS_DEMO_OUTPUT="$OUT" \
-  "$APP/Contents/MacOS/PassForMacOS"
+  "$APP/Contents/MacOS/PassForMacOS" || STATUS=$?
 defaults delete io.github.mdellavo.pass-macos.demo 2>/dev/null || true
-ls -lh "$OUT"
+[[ "${PASS_MACOS_DEMO_SCENARIO:-}" == "watch-check" ]] || ls -lh "$OUT"
+exit $STATUS
