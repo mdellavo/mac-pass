@@ -35,6 +35,9 @@ final class DemoDirector {
         if ProcessInfo.processInfo.environment["PASS_MACOS_DEMO_SCENARIO"] == "edit-check" {
             return await editCheck()
         }
+        if ProcessInfo.processInfo.environment["PASS_MACOS_DEMO_SCENARIO"] == "health-check" {
+            return await healthCheck()
+        }
         try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         await waitUntil { self.model.snapshot != nil && self.mainWindow != nil }
         guard let window = mainWindow else { return finish("no main window") }
@@ -197,6 +200,19 @@ final class DemoDirector {
         }) {
             save(settings, "settings")
             settings.close()
+        }
+
+        // Health report (no breach check, no site icons: nothing goes online).
+        UserDefaults.standard.set(BreachCheck.off.rawValue, forKey: SettingsKey.breachCheck)
+        model.showHealthReport()
+        await waitUntil { NSApp.windows.contains { $0.title == "Health Report" && $0.isVisible } }
+        if let health = NSApp.windows.first(where: { $0.title == "Health Report" && $0.isVisible }) {
+            health.setContentSize(NSSize(width: 640, height: 600))
+            model.startHealthReport()
+            await waitUntil(timeout: 60) { if case .finished = self.model.health { true } else { false } }
+            await pause(0.8)
+            save(health, "health")
+            health.close()
         }
 
         finish("done")
@@ -628,6 +644,110 @@ final class DemoDirector {
         check("⌘N, ⌘E and ⌥⌘G are used once each", Set(clashes).count == clashes.count && clashes.count == 3)
 
         print("edit check: \(failures == 0 ? "all passed" : "\(failures) failed")")
+        exit(failures == 0 ? 0 : 1)
+    }
+
+    /// The health report, breach check (online, against the real Have I Been Pwned range API
+    /// with the demo's made-up passwords), site icons and screen capture protection.
+    private func healthCheck() async {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool) {
+            print("\(ok ? "PASS" : "FAIL")  \(name)")
+            if !ok { failures += 1 }
+        }
+        func waitFor(timeout: Double = 15, _ condition: @escaping @MainActor () -> Bool) async -> Bool {
+            await waitUntil(timeout: timeout, condition)
+            return condition()
+        }
+        var report: HealthReport? { if case .finished(let report) = model.health { report } else { nil } }
+        func paths(_ issue: HealthIssue) -> Set<String> { Set(report?.findings(with: issue).map(\.node.path) ?? []) }
+        var healthWindow: NSWindow? { NSApp.windows.first { $0.title == "Health Report" && $0.isVisible } }
+        var appWindows: [NSWindow] { NSApp.windows.filter { $0.isVisible && !ScreenCaptureProtection.isStatusItem($0) } }
+        let defaults = UserDefaults.standard
+        defaults.set(BreachCheck.off.rawValue, forKey: SettingsKey.breachCheck)
+        defaults.set(false, forKey: SettingsKey.siteIcons)
+        defaults.set(true, forKey: SettingsKey.hideFromScreenCapture)
+
+        try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        await waitUntil { self.model.snapshot != nil && self.mainWindow != nil }
+        mainWindow.map { self.window = $0 }
+        bringForward()
+
+        // Window menu and opening the window.
+        let windowMenu = NSApp.windowsMenu?.items.map(\.title) ?? []
+        check("Window menu lists Health Report", windowMenu.contains("Health Report"))
+        model.showHealthReport()
+        check("report window opens", await waitFor { healthWindow != nil })
+        healthWindow?.setContentSize(NSSize(width: 640, height: 600))
+
+        // Screen capture protection: on by default, for every window.
+        await pause(0.5)
+        check("windows are hidden from screen capture", appWindows.allSatisfy { $0.sharingType == .none })
+        defaults.set(false, forKey: SettingsKey.hideFromScreenCapture)
+        check("turning it off shows them again", await waitFor { appWindows.allSatisfy { $0.sharingType == .readOnly } })
+        defaults.set(true, forKey: SettingsKey.hideFromScreenCapture)
+        check("turning it on hides them", await waitFor { appWindows.allSatisfy { $0.sharingType == .none } })
+
+        // The report, without the breach check.
+        model.startHealthReport()
+        check("report finishes", await waitFor(timeout: 60) { report != nil })
+        check("reused: ebay and reddit, same group", paths(.reused) == ["Shopping/ebay", "Social/reddit"]
+              && Set(report?.findings(with: .reused).map(\.reuseGroup) ?? []).count == 1)
+        check("weak: printer", paths(.weak).contains("Home/printer"))
+        check("old: printer only", paths(.old) == ["Home/printer"])
+        check("expired: brokerage", paths(.expired) == ["Finance/brokerage"])
+        check("expiring soon: aws", paths(.expiringSoon) == ["Work/aws-console"])
+        check("plain http: printer, not the router", paths(.insecureURL) == ["Home/printer"])
+        let twoFactor = paths(.missingTwoFactor)
+        check("missing one-time codes: amazon and reddit", twoFactor.isSuperset(of: ["Shopping/amazon", "Social/reddit"]))
+        check("no one-time code flag where one exists", twoFactor.isDisjoint(with: ["Work/github", "Services/GoogleCloud", "Gaming/steam"]))
+        check("binary entry skipped", report?.binary == 1 && report?.failures == 0)
+        check("no breach check unless asked", report?.breachChecked == false)
+        let dump = String(describing: report)
+        check("report holds no passwords", !["admin123", "Rd9!xQ2#kZ7mLp", "gH7!qLm2-vXr9#Tz"].contains { dump.contains($0) })
+        check("hosts learned from url: fields", model.siteHosts["Work/github"] == "github.com")
+        await pause(0.8)
+        if let healthWindow { save(healthWindow, "health") }
+
+        // Opening a finding selects the entry.
+        model.open("Home/printer")
+        check("a finding opens its entry", await waitFor { self.model.selection == "Home/printer" })
+        model.showHealthReport()
+
+        // Locking clears the report.
+        model.lock(.manual)
+        check("lock clears the report", { if case .idle = self.model.health { true } else { false } }())
+        model.demoUnlock()
+
+        // Online breach check (only 5-character prefixes are sent; the unit tests check that).
+        defaults.set(BreachCheck.online.rawValue, forKey: SettingsKey.breachCheck)
+        model.startHealthReport()
+        check("breach check finishes", await waitFor(timeout: 90) { report != nil })
+        if let error = report?.breachError { print("      \(error)") }
+        check("breach check ran", report?.breachChecked == true)
+        check("admin123 is found in breaches", paths(.breached).contains("Home/printer"))
+        check("a strong unique password isn't", !paths(.breached).contains("Work/github"))
+        defaults.set(BreachCheck.off.rawValue, forKey: SettingsKey.breachCheck)
+
+        // Site icons, fetched from the sites themselves.
+        check("no icons while the setting is off", model.siteIcons.isEmpty)
+        defaults.set(true, forKey: SettingsKey.siteIcons)
+        model.loadSiteIcon("github.com")
+        check("github.com icon loads", await waitFor(timeout: 30) { self.model.siteIcons["github.com"] != nil })
+        model.loadSiteIcon("192.168.1.1")
+        check("no icon fetched for a local address", model.siteIcons["192.168.1.1"] == nil)
+        await pause(1)
+        if let healthWindow { save(healthWindow, "health-icons") }
+        if let window = mainWindow {
+            model.setExpanded("Work/", true)
+            await pause(1)
+            save(window, "tree-icons")
+        }
+        defaults.set(false, forKey: SettingsKey.siteIcons)
+        model.clearSiteIcons()
+        check("turning icons off clears them", model.siteIcons.isEmpty)
+
+        print("health check: \(failures == 0 ? "all passed" : "\(failures) failed")")
         exit(failures == 0 ? 0 : 1)
     }
 

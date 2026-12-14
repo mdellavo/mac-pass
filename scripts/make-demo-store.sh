@@ -134,6 +134,16 @@ username: alexplays
 url: https://store.steampowered.com
 otpauth://totp/Steam:alexplays?secret=GEZDGNBVGY3TQOJQ&issuer=Steam"
 
+# For the health report: a reused password, and an old, weak printer login on plain http.
+add "Shopping/ebay" "Rd9!xQ2#kZ7mLp
+email: alex@example.com
+url: https://www.ebay.com"
+at "$(date -v-26m '+%Y-%m-%dT11:20:00')"
+add "Home/printer" "admin123
+username: admin
+url: http://printer.example.com"
+unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
+
 # A binary entry: a made-up QR-style image, stored the way `pass insert -m < file` does.
 python3 - "$DIR/backup-qr.png" <<'PY'
 import random, struct, sys, zlib

@@ -117,6 +117,13 @@ struct PassForMacOSApp: App {
             }
         }
 
+        // Listed in the Window menu.
+        Window("Health Report", id: "health") {
+            HealthReportView()
+                .environment(model)
+        }
+        .defaultSize(width: 640, height: 560)
+
         MenuBarExtra("Pass for macOS", systemImage: "key.fill", isInserted: $showInMenuBar) {
             MenuBarContent()
                 .environment(model)
@@ -137,6 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.register(defaults: SettingsKey.defaults.merging(GeneratorSettings.defaults) { a, _ in a })
         // Also needed when the binary runs outside an .app bundle (swift run).
         NSApp.setActivationPolicy(UserDefaults.standard.bool(forKey: SettingsKey.showInDock) ? .regular : .accessory)
+        ScreenCaptureProtection.start()
         NSApp.activate()
     }
 

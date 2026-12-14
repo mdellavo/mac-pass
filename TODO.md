@@ -75,7 +75,7 @@ generator, rename, move, delete, new folders, git commit, fetch, pull and push, 
   - Map fields to `key: value` lines and one-time secrets to `otpauth://` lines.
   - Write each entry with `pass insert`, and pick a folder for them.
   - Delete the export file afterwards, and warn about doing so.
-- [ ] **Later: Health report** (the job of pass-audit). See the 1Password and KeePassXC section for the
+- [x] **Health report** (the job of pass-audit). See the 1Password and KeePassXC section for the
       details.
 - [ ] **Maybe: Run user extensions.** List `.extensions/*.bash` and run them with arguments, showing
       their output. That runs arbitrary scripts, so only if extensions are enabled in pass, behind a
@@ -88,23 +88,27 @@ generator, rename, move, delete, new folders, git commit, fetch, pull and push, 
 
 ### Security and health
 
-- [ ] **Next: Health report** (1Password's Watchtower, KeePassXC's Database Reports). It decrypts every
+- [x] **Health report** (1Password's Watchtower, KeePassXC's Database Reports). It decrypts every
       entry, like search inside entries does, only when you ask, and keeps no results after locking.
   - Weak passwords (`PasswordStrength`), reused passwords and old passwords (last changed in git).
   - Expired and expiring passwords (already shown per entry).
-  - Entries without a one-time code on sites that support one (2fa.directory's list, bundled, nothing
-    sent).
+  - Entries without a one-time code on sites that support one (a built-in list of about 100 popular
+    sites, nothing sent).
   - Plain `http://` URLs.
   - Compare passwords by hash and never show which secret matched; show entry names only.
-- [ ] **Next: Breach check against Have I Been Pwned**, opt-in. Use the k-anonymity range API: send only
+- [x] **Breach check against Have I Been Pwned**, opt-in. Use the k-anonymity range API: send only
       the first 5 characters of the SHA-1 hash, add padding (`Add-Padding: true`), and never send the
       full hash or any name. For people who want no network access, offer an offline check against a
       downloaded hash file (as KeePassXC does).
-- [ ] **Next: Hide windows from screenshots and screen sharing** (KeePassXC's screen capture
+- [x] **Hide windows from screenshots and screen sharing** (KeePassXC's screen capture
       protection). Set `NSWindow.sharingType = .none` on the main window, Quick Access and sheets, with
       a setting to turn it off. The demo capture uses `cacheDisplay`, which still works. Check first
       which capture methods respect it: newer ScreenCaptureKit-based capture may not, so describe it as
       a best effort, not a guarantee.
+- [ ] **Later: A fuller list of sites with one-time codes** for the health report, for example generated
+      from 2fa.directory's data (check its license first) instead of the built-in list of popular sites.
+- [ ] **Later: Check that screen capture protection works** with the screenshot tool, QuickTime, and
+      screen sharing in Zoom, Meet and FaceTime on current macOS, and document the results.
 - [ ] **Later: Password history in the entry** (1Password's per-item password history). Reconstruct
       earlier passwords from git history (already decryptable) and show them in a "Previous passwords"
       list behind a reveal.
@@ -148,7 +152,7 @@ generator, rename, move, delete, new folders, git commit, fetch, pull and push, 
 - [ ] **Later: Links between entries** (1Password's related items, KeePassXC's `{REF:…}`). Support a
       `see: other/entry` field that opens the other entry, and in Auto-Type, a `{REF:path:field}`
       placeholder that reads another entry's field.
-- [ ] **Later: Website icons** (1Password, KeePassXC). Show a small site icon from the entry's `url:` in
+- [x] **Website icons** (1Password, KeePassXC). Show a small site icon from the entry's `url:` in
       the tree. Fetching them reveals which sites you use, so make it opt-in. Fetch from the site itself,
       not a third-party service. Cache icons outside the store and never commit them.
 - [ ] **Maybe: Sharing an entry** (1Password's share links). pass shares through recipients and git, not

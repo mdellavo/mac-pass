@@ -36,6 +36,14 @@ enum SettingsKey {
     static let autoTypeSequence = "autoTypeSequence"
     /// Locking (and launching) leaves the app locked until Touch ID or the login password.
     static let unlockWithTouchID = "unlockWithTouchID"
+    /// Windows are left out of screenshots, recordings and screen sharing (`NSWindow.sharingType`).
+    static let hideFromScreenCapture = "hideFromScreenCapture"
+    /// Off by default: fetching icons tells sites (and your network) which sites you use.
+    static let siteIcons = "siteIcons"
+    /// `BreachCheck` raw value; off by default.
+    static let breachCheck = "breachCheck"
+    /// Path of the offline Pwned Passwords file.
+    static let breachFile = "breachFile"
 
     /// Defaults for settings read through UserDefaults. `@AppStorage` declarations repeat them.
     static var defaults: [String: Any] { [
@@ -53,6 +61,9 @@ enum SettingsKey {
         requireAuthentication: AuthenticationRequirement.off.rawValue,
         autoTypeSequence: AutoType.defaultSequence,
         unlockWithTouchID: true,
+        hideFromScreenCapture: true,
+        siteIcons: false,
+        breachCheck: BreachCheck.off.rawValue,
     ] }
 }
 
@@ -162,7 +173,19 @@ final class AppModel {
     private(set) var snapshot: StoreSnapshot?
     private(set) var storeError: String?
     private(set) var isScanning = false
-    private(set) var detail: DetailState = .empty
+    private(set) var detail: DetailState = .empty {
+        didSet { learnSiteHost(from: detail) }
+    }
+    /// The health report (names and issue labels only), cleared on lock.
+    private(set) var health: HealthState = .idle
+    @ObservationIgnored private var healthTask: Task<Void, Never>?
+    /// Entry path → site host from `url:` fields seen in opened entries and the health report.
+    /// In memory only; used to pick site icons.
+    private(set) var siteHosts: [String: String] = [:]
+    /// Site host → icon, once loaded.
+    private(set) var siteIcons: [String: NSImage] = [:]
+    @ObservationIgnored private var requestedIcons: Set<String> = []
+    @ObservationIgnored private let iconCache = SiteIconCache(directory: SiteIconCache.defaultDirectory)
     private(set) var diagnostics: [DiagnosticCheck] = []
     /// Reveal keys (see `RevealKey`) currently showing their plain text.
     private(set) var revealed: Set<String> = []
@@ -270,6 +293,7 @@ final class AppModel {
     @ObservationIgnored private var hotKey: GlobalHotKey?
     /// Opens the main window. Captured from SwiftUI's `openWindow` when the window first appears.
     @ObservationIgnored var openMainWindow: (() -> Void)?
+    @ObservationIgnored var openHealthWindow: (() -> Void)?
     /// Opens the Settings window. Captured from SwiftUI's `openSettings`.
     @ObservationIgnored var openSettingsWindow: (() -> Void)?
     /// True while Quick Access is decrypting, so its panel stays open during a pinentry prompt.
@@ -678,6 +702,11 @@ final class AppModel {
 
     func showQuickAccess() { quickAccessPanel?.show() }
 
+    func showHealthReport() {
+        openHealthWindow?()
+        NSApp.activate()
+    }
+
     /// Selects an entry in the main window and brings it forward.
     func open(_ id: StoreNode.ID) {
         searchText = ""
@@ -1079,6 +1108,7 @@ final class AppModel {
         decryptTask = nil
         concealAll()
         cancelContentSearch()
+        cancelHealthReport()
         showHistory = false
         clearHistoryVersion()
         authenticatedUntil = nil
@@ -1472,3 +1502,133 @@ extension AppModel {
     }
 }
 
+
+// MARK: - Health report and site icons
+
+/// Whether, and how, the health report checks passwords against known breaches.
+enum BreachCheck: String, CaseIterable, Identifiable {
+    case off, online, offline
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .off: "Off"
+        case .online: "Have I Been Pwned"
+        case .offline: "Offline File"
+        }
+    }
+
+    static var current: Self {
+        Self(rawValue: UserDefaults.standard.string(forKey: SettingsKey.breachCheck) ?? "") ?? .off
+    }
+}
+
+enum HealthState {
+    case idle
+    case running(HealthAudit.Progress)
+    case finished(HealthReport)
+    case failed(String)
+
+    var isRunning: Bool { if case .running = self { true } else { false } }
+}
+
+extension AppModel {
+    /// Decrypts every entry (a few at a time, after unlocking) and builds the report. Only names
+    /// and issue labels are kept; with the breach check on, only 5-character hash prefixes leave the Mac.
+    func startHealthReport() {
+        guard let entries = snapshot?.entries, !entries.isEmpty else { return }
+        if isLocked {
+            Task { if await unlock() { startHealthReport() } }
+            return
+        }
+        let breaches: (any BreachLookup)?
+        switch BreachCheck.current {
+        case .off:
+            breaches = nil
+        case .online:
+            breaches = PwnedPasswordsAPI()
+        case .offline:
+            guard let path = UserDefaults.standard.string(forKey: SettingsKey.breachFile), !path.isEmpty else {
+                health = .failed("Choose the Pwned Passwords file for the offline breach check, or turn the breach check off.")
+                return
+            }
+            breaches = OfflinePwnedFile(url: URL(fileURLWithPath: path))
+        }
+        cancelHealthReport()
+        let decryptor = makeDecryptor()
+        let configuration = configuration
+        health = .running(.decrypting(done: 0, total: entries.count))
+        let onProgress: @Sendable (HealthAudit.Progress) -> Void = { [weak self] progress in
+            Task { @MainActor in
+                guard let self, self.health.isRunning else { return } // a late update
+                self.health = .running(progress)
+            }
+        }
+        healthTask = Task { [weak self] in
+            let lastChanged = await Self.lastChangeDates(of: entries, configuration: configuration)
+            do {
+                let report = try await HealthAudit.run(entries: entries, decryptor: decryptor, lastChanged: lastChanged,
+                                                       options: .init(breaches: breaches), onProgress: onProgress)
+                guard !Task.isCancelled, let self else { return }
+                self.health = .finished(report)
+                for (path, host) in report.hosts where self.siteHosts[path] != host { self.siteHosts[path] = host }
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.health = .idle // the passphrase prompt was dismissed
+            }
+        }
+    }
+
+    func cancelHealthReport() {
+        healthTask?.cancel()
+        healthTask = nil
+        health = .idle
+    }
+
+    /// Git's last commit for each entry, falling back to the file's modification date (no git,
+    /// or not committed yet).
+    nonisolated static func lastChangeDates(of entries: [StoreNode], configuration: PassConfiguration) async -> [String: Date] {
+        var dates = await GitInfo.lastChangeDates(configuration: configuration)
+        for entry in entries where dates[entry.path] == nil {
+            if let url = try? StorePaths.fileURL(forEntry: entry.path, in: configuration.storeURL),
+               let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate {
+                dates[entry.path] = modified
+            }
+        }
+        return dates
+    }
+
+    // MARK: Site icons
+
+    /// The site an entry is for: its `url:` (once seen) or its name, when that is a domain.
+    func siteHost(for node: StoreNode) -> String? {
+        guard node.kind == .entry else { return nil }
+        return siteHosts[node.path] ?? SiteHost.guess(fromEntryName: node.name)
+    }
+
+    fileprivate func learnSiteHost(from detail: DetailState) {
+        guard case .loaded(let node, .text(let entry)) = detail,
+              let host = entry.url.flatMap({ SiteHost.from(url: $0.value) }), siteHosts[node.path] != host else { return }
+        siteHosts[node.path] = host
+    }
+
+    /// Loads the icon for `host` from the cache or the site, once per launch. Only with the
+    /// setting on.
+    func loadSiteIcon(_ host: String) {
+        guard UserDefaults.standard.bool(forKey: SettingsKey.siteIcons), SiteIconCache.canFetch(host),
+              requestedIcons.insert(host).inserted else { return }
+        let cache = iconCache
+        Task { [weak self] in
+            guard let data = await cache.icon(for: host), let image = NSImage(data: data) else { return }
+            guard UserDefaults.standard.bool(forKey: SettingsKey.siteIcons) else { return } // turned off meanwhile
+            self?.siteIcons[host] = image
+        }
+    }
+
+    /// Forgets loaded icons and deletes the cache (when the setting is turned off, or on request).
+    func clearSiteIcons() {
+        siteIcons = [:]
+        requestedIcons = []
+        let cache = iconCache
+        Task { await cache.clear() }
+    }
+}

@@ -81,6 +81,7 @@ struct ContentView: View {
         .onAppear {
             // Lets the menu bar panel and Quick Access reopen this window after it is closed.
             model.openMainWindow = { [openWindow] in openWindow(id: "main") }
+            model.openHealthWindow = { [openWindow] in openWindow(id: "health") }
             model.openSettingsWindow = { [openSettings] in openSettings() }
         }
     }
@@ -316,7 +317,7 @@ struct NodeRow: View {
                 }
             }
         } icon: {
-            Image(systemName: node.kind == .folder ? "folder" : "key")
+            SiteIconImage(node: node)
         }
         .badge(node.kind == .folder ? node.entryCount : 0)
         .overlay(alignment: .trailing) {

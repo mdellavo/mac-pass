@@ -114,6 +114,17 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   `PASS_MACOS_DEMO_SCENARIO=lock-check` tests this, answering the prompt with `demoAuthenticator`.
 - **Touch ID gates go through `AppModel.whenAuthorized` / `authorize`**. Any new way to show, copy or
   type a secret must use them (`sensitive: true` for copies).
+- **The health report keeps names, not secrets** (`HealthAudit`): it decrypts like content search (after
+  `unlock()`, only when asked), compares passwords by SHA-256 inside `run`, and the `HealthReport` holds entry
+  paths and labels only. It is cleared on lock.
+- **The breach check is opt-in and sends 5 hex characters per password** (`PwnedPasswordsAPI`: k-anonymity
+  range API, `Add-Padding`, ephemeral session). The offline mode (`OfflinePwnedFile`) never uses the network.
+- **Site icons are opt-in** (`SiteIconCache`): fetched only from the site itself over https (no third-party
+  icon service, no cookies, http redirects refused), never for local hosts, cached in `~/Library/Caches` by
+  a hash of the host, and deleted when the setting is turned off. Hosts come from entry names and `url:`
+  fields already decrypted; never decrypt just to find an icon.
+- **Windows are hidden from screen capture** by default (`ScreenCaptureProtection`, `sharingType = .none`).
+  New windows get it automatically; the demo capture still works because it draws with `cacheDisplay`.
 - **Auto-Type checks its target before every keystroke** (`AutoTyper`) and never types into pinentry,
   system auth dialogs or this app. It counts as a copy for Touch ID.
 
@@ -146,4 +157,6 @@ notes. Tick items off there when they ship.
   (`SearchQuery`), tags and expiry (`TagsAndExpiry.swift`), binary previews (`BinaryContent`), Touch ID.
 - v2: done so far: rename, move (drag and drop), delete, new folders, git commit/fetch/pull/push, git
   marks in the tree, unlock with Touch ID, add and edit entries, password and passphrase generator.
-  Still to do: health report, ssh-agent, import.
+  Health report, breach check, site icons and screen capture protection (`HealthReport.swift`,
+  `Breach.swift`, `Sites.swift`, `SiteIcons.swift`; `PASS_MACOS_DEMO_SCENARIO=health-check` tests them end
+  to end). Still to do: ssh-agent, import.

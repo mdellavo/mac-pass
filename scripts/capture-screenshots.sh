@@ -9,7 +9,9 @@
 # a failure. No images are written. PASS_MACOS_DEMO_SCENARIO=edit-check does the same for
 # renaming, moving, deleting, new folders, commit, push and pull, and saves edit-tree.png.
 # PASS_MACOS_DEMO_SCENARIO=lock-check checks unlocking with Touch ID (answered by the script) and
-# that nothing decrypts while locked, and saves lock-check.png.
+# that nothing decrypts while locked, and saves lock-check.png. PASS_MACOS_DEMO_SCENARIO=health-check
+# checks the health report, screen capture protection, and (online: the Have I Been Pwned range API
+# and github.com, with the demo's made-up passwords) the breach check and site icons.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="$(mkdir -p "${1:-docs/images}" && cd "${1:-docs/images}" && pwd)"

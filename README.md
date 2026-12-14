@@ -49,6 +49,15 @@ and your phone app keep working alongside it.
   or moved entries and folders keep their selection, favorite and expanded state; an open entry that
   changes on disk offers to reload; Refresh (⌘R) rescans everything
 - **Large Type** (⌥⌘L) and **QR code** views for typing a password on another device
+- **Health report** (Window ▸ Health Report): weak, reused, old (by git history) and expired passwords,
+  popular sites that offer one-time codes you haven't set up, and plain `http://` addresses. Click a
+  finding to open the entry.
+- **Breach check** (opt-in, in the health report): compares passwords with
+  [Have I Been Pwned](https://haveibeenpwned.com/Passwords). Online, it sends only the first 5
+  characters of each password's SHA-1 hash, with padded responses. Offline, it searches a downloaded
+  Pwned Passwords file on your Mac with no network access.
+- **Site icons** (opt-in, in Settings): each site's own icon in the tree, fetched from the site over
+  https without cookies and cached outside the store
 
 ### Find things fast
 - **Fuzzy search** with matched letters in bold: `gh` finds `Work/github`, `gc` finds `GoogleCloud`
@@ -76,6 +85,8 @@ and your phone app keep working alongside it.
   or your login password, even while gpg-agent still has your passphrase cached.
 - **Touch ID** (optional) also before showing secrets, and before copying or typing them
 - **Locking** clears decrypted contents, and can optionally make `gpg-agent` forget cached passphrases
+- **Hidden from screenshots and screen sharing**: windows are marked so screen capture and sharing
+  leave them out (on by default). Some capture tools may ignore this, so treat it as a safeguard.
 - **No secrets on disk or in arguments**: decrypted text stays in memory, passes through pipes rather
   than command-line arguments, and favorites and recents store entry names only
 - **Changes go through pass**: renames, moves and deletes run `pass mv` and `pass rm`, so entries are
@@ -93,6 +104,7 @@ and your phone app keep working alongside it.
 | ![Expired password](docs/images/expired.png) Expiry warning | ![Image preview](docs/images/attachment.png) Binary entry preview |
 | ![Locked](docs/images/locked.png) Locked | ![Folder details](docs/images/folder.png) Folder details |
 | ![Entry editor](docs/images/editor.png) Entry editor | ![Password generator](docs/images/generator.png) Password generator |
+| ![Health report](docs/images/health.png) Health report | |
 
 ## Install
 
@@ -206,7 +218,7 @@ the password and are never searched.
 - [x] Rename, move (with drag and drop) and delete entries and folders; new folders
 - [x] Git commit, fetch, pull and push, with git status in the tree
 - [x] Add and edit entries, with a password and passphrase generator
-- [ ] Health report: weak, reused and old passwords, plus an opt-in check against Have I Been Pwned
+- [x] Health report: weak, reused and old passwords, plus an opt-in check against Have I Been Pwned
 - [ ] Add SSH keys to `ssh-agent`; import from other password managers
 
 **Version 3**

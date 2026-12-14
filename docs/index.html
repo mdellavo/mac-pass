@@ -244,6 +244,11 @@
           <p>Write new entries and edit existing ones, with a password and passphrase generator. Your fields, one-time codes and notes are saved exactly as written.</p>
         </div>
         <div class="card">
+          <div class="icon" aria-hidden="true">♥</div>
+          <h3>Health report</h3>
+          <p>Finds weak, reused, old and expired passwords, missing one-time codes and plain http sites. An opt-in breach check sends only 5 characters of a hash, or uses an offline file.</p>
+        </div>
+        <div class="card">
           <div class="icon" aria-hidden="true">⇄</div>
           <h3>Organize</h3>
           <p>Rename, move, drag and drop, and delete entries and folders. pass re-encrypts for the new folder's keys and commits every change.</p>
@@ -339,6 +344,7 @@
         <figure><img src="images/settings.png" alt="Security settings: clipboard, revealing, history and locking" loading="lazy"><figcaption>Security settings</figcaption></figure>
         <figure><img src="images/setup-check.png" alt="Setup check with GnuPG, pass, pinentry, keys and store all passing" loading="lazy"><figcaption>Setup check</figcaption></figure>
         <figure><img src="images/locked.png" alt="Locked view after decrypted contents were cleared" loading="lazy"><figcaption>Locked</figcaption></figure>
+        <figure><img src="images/health.png" alt="Health report listing reused, weak, expired and expiring passwords, with a breach check picker" loading="lazy"><figcaption>Health report</figcaption></figure>
         <figure><img src="images/folder.png" alt="Folder view showing entry count and who the folder is encrypted for" loading="lazy"><figcaption>Folder details</figcaption></figure>
       </div>
     </div>
@@ -413,7 +419,7 @@ gpgconf --kill gpg-agent</pre>
             <li class="done">Git commit, pull and push</li>
             <li class="done">Add and edit entries</li>
             <li class="done">Password and passphrase generator</li>
-            <li>Health report and breach check</li>
+            <li class="done">Health report and breach check</li>
             <li>ssh-agent and import</li>
           </ul>
         </div>

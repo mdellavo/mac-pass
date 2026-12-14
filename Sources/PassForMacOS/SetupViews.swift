@@ -90,6 +90,7 @@ struct SecuritySettingsView: View {
     @AppStorage(SettingsKey.skipContentSearchConfirmation) private var skipContentSearchConfirmation = false
     @AppStorage(SettingsKey.requireAuthentication) private var requireAuthentication = AuthenticationRequirement.off.rawValue
     @AppStorage(SettingsKey.unlockWithTouchID) private var unlockWithTouchID = true
+    @AppStorage(SettingsKey.hideFromScreenCapture) private var hideFromScreenCapture = true
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -123,6 +124,9 @@ struct SecuritySettingsView: View {
                     Text("Never").tag(0)
                 }
                 Toggle("Hide notes until revealed", isOn: $hideNotes)
+                Toggle("Hide windows in screenshots and screen sharing",
+                       isOn: guarded($hideFromScreenCapture, weakerIf: { !$0 }))
+                    .help("Windows of Pass for macOS appear blank or are left out when the screen is captured or shared, by apps that respect it. A safeguard, not a guarantee.")
                 Toggle("Ask before searching inside entries", isOn: Binding(
                     get: { !skipContentSearchConfirmation }, set: { skipContentSearchConfirmation = !$0 }))
             }
@@ -192,6 +196,7 @@ struct GeneralSettingsView: View {
     @AppStorage(SettingsKey.toolDirectory) private var toolDirectory = ""
     @AppStorage(SettingsKey.backend) private var backend = DecryptBackend.pass.rawValue
     @AppStorage(SettingsKey.autoTypeSequence) private var autoTypeSequence = AutoType.defaultSequence
+    @AppStorage(SettingsKey.siteIcons) private var siteIcons = false
     @State private var autoTypeAllowed = AutoTyper.isAllowed
 
     var body: some View {
@@ -251,6 +256,14 @@ struct GeneralSettingsView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 autoTypeAllowed = AutoTyper.isAllowed
+            }
+            Section {
+                Toggle("Show site icons", isOn: $siteIcons)
+                    .onChange(of: siteIcons) { if !siteIcons { model.clearSiteIcons() } }
+            } header: {
+                Text("Site Icons")
+            } footer: {
+                Text("Downloads each site's own icon over https, without cookies, for entries named after a site (like github.com) or with a url: field you have opened. The sites, and your network, can see the request. Icons are cached in ~/Library/Caches, never in the store; turning this off deletes them.")
             }
             Section("Password Store") {
                 HStack {
