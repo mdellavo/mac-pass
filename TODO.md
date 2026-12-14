@@ -1,10 +1,11 @@
 # TODO
 
-Features still to build, from three sources:
+Features still to build, from four sources:
 
 1. **pass itself**: commands, options and extensions the app doesn't use yet.
-2. **1Password** and **KeePassXC**: features those apps have that would fit a pass front end.
-3. **Housekeeping**: distribution, quality and polish.
+2. **Git**: more of the store's git history and sync, beyond commit, fetch, pull and push.
+3. **1Password** and **KeePassXC**: features those apps have that would fit a pass front end.
+4. **Housekeeping**: distribution, quality and polish.
 
 Each item notes how it maps to pass and any security catch. Priorities:
 
@@ -17,6 +18,7 @@ Already done, so not listed: browsing, fuzzy and field search, masked fields, se
 unlock, auto-lock, Quick Access, menu bar, Auto-Type, one-time codes, QR codes, Large Type, tags,
 expiry, favorites, recents, history from git, binary previews, add and edit, password and passphrase
 generator, rename, move, delete, new folders, git commit, fetch, pull and push, and git marks in the tree.
+Items ticked below shipped since this list was first written; `CHANGELOG.md` says in which version.
 
 ---
 
@@ -84,7 +86,66 @@ generator, rename, move, delete, new folders, git commit, fetch, pull and push, 
 
 ---
 
-## 2. Ideas from 1Password and KeePassXC
+## 2. Git
+
+The app runs git itself only for reading (`GitInfo`) and for the writes in `GitSync`. Everything here
+keeps those rules: nothing decrypts without `unlock()`, history is read-only, and the only history
+rewrite stays Delete Permanently.
+
+### Sync
+
+- [x] **Sync (pull, then push)** as one step, fast-forward only, stopping before the push if both
+      sides changed.
+- [x] **Sync at launch** (opt-in), in the background; a failure shows as a line under the tree.
+- [x] **Incoming and outgoing changes**: fetch, then list the commits to pull and to push with the
+      entries each one touches, by name only.
+- [ ] **Next: Sync after changes and on a timer** (opt-in), building on sync at launch: push after
+      each save, rename or delete, and pull every N minutes. Debounce, skip while a sheet is open, and
+      never retry in a loop when offline. Failures go to the same quiet line, not alerts.
+- [ ] **Next: Explain push and pull failures better.** `GitSyncError` already sorts stderr into a few
+      cases. Add the common ones still reported raw: protected branches, a missing remote repository,
+      an SSH key not in the agent, an expired HTTPS token. Each gets a sentence and a command to try.
+- [ ] **Later: Help with diverged histories.** Today both-sides-changed stops and points to Terminal.
+  - Offer "Rebase my commits onto the remote" when no entry was changed on both sides (pass entries
+    can't be merged line by line: they're ciphertext).
+  - When the same entry changed on both sides, show the two versions with the version comparison
+    below, and let you pick one per entry, written with `pass insert`.
+  - Never leave the store mid-rebase: abort and restore on any failure.
+- [ ] **Maybe: Remotes view.** Show the remotes and their URLs, and add or change one (the first push
+      with `-u` is in section 1, "Set up a git remote").
+- [ ] **Maybe: Branches.** Show the current branch and switch between them. Few pass users keep more
+      than one, and switching changes the whole store under the app.
+
+### History
+
+- [x] **Restore an earlier version** of an entry from History, with `pass insert`, after the same
+      changed-on-disk check as the editor. The replaced version stays in history.
+- [x] **Recently Deleted** and **Delete Permanently** (see section 3).
+- [ ] **Next: Compare versions field by field.** History compares an old version with today's by field
+      name only. Add a side-by-side view of two versions, values masked like the raw view until
+      revealed (one reveal key, cleared on lock and selection change).
+- [ ] **Next: Store activity timeline.** A window listing recent commits for the whole store: who
+      changed which entries and when (`git log --name-status`, names only, nothing decrypted). Click an
+      entry to open it, or its history.
+- [ ] **Later: Undo the last change.** After a save, rename, move or delete made in the app, offer
+      "Undo" while the commit is the newest one and not pushed. Undo writes a new commit through pass
+      (restore the version, `pass mv` back, or restore the deleted entry), never `git reset`.
+- [ ] **Later: Check commit signatures.** If commits are signed, show who signed each one in History
+      and the timeline (`git log --show-signature`, `%G?`), and warn about unsigned or badly signed
+      commits that change `.gpg-id`. Pairs with "Check signed `.gpg-id` files".
+- [ ] **Later: Repository health check.** Run `git fsck` on request and in the setup checks, and
+      report missing or corrupt objects in words someone can act on.
+- [ ] **Maybe: Snapshots** (tags): name the current state, for example "before rotating keys", and list
+      them in History. Note that Delete Permanently refuses entries a tag holds.
+- [ ] **Won't do: Set up the textconv diff config** (`diff.gpg.textconv`) so `git diff` decrypts. That
+      edits the user's git config, which the app never does, and decrypted diffs end up in terminals and
+      logs.
+- [ ] **Won't do: Stash, worktrees, submodules and merge commits.** They add states the store can be
+      left in, with little value for a password store.
+
+---
+
+## 3. Ideas from 1Password and KeePassXC
 
 ### Security and health
 
@@ -111,10 +172,12 @@ generator, rename, move, delete, new folders, git commit, fetch, pull and push, 
       screen sharing in Zoom, Meet and FaceTime on current macOS, and document the results.
 - [ ] **Later: Password history in the entry** (1Password's per-item password history). Reconstruct
       earlier passwords from git history (already decryptable) and show them in a "Previous passwords"
-      list behind a reveal.
+      list behind a reveal. History and Restore This Version already cover most of this; what's left is
+      a list of passwords only, without opening each version.
 - [x] **Recently deleted** (1Password's Archive, KeePassXC's recycle bin).
   - Deleting from a git store is already recoverable: list deleted entries from `git log --diff-filter=D`
     and offer "Restore", which checks out the file and commits it.
+  - Done, plus Delete Permanently, which erases an entry from the current branch's history.
 - [ ] **Maybe: Travel Mode** (1Password). Mark folders as safe for travel, and hide the rest of the
       store from the app until you turn it off. It can't remove files from disk the way 1Password
       removes vaults from a device, so it would only hide them in the app. Not worth doing unless that's
@@ -184,11 +247,17 @@ generator, rename, move, delete, new folders, git commit, fetch, pull and push, 
 
 ---
 
-## 3. Housekeeping
+## 4. Housekeeping
 
+- [x] **App icon.**
+- [x] **Changelog** (`CHANGELOG.md`, Keep a Changelog format).
 - [ ] **Next: Developer ID signing and notarization** (already in the README roadmap). Without them,
       every upgrade asks for Open Anyway and resets the Accessibility permission. The browser extension
-      and AutoFill both need them too.
+      and AutoFill both need them too. The release workflow and `scripts/release.sh` are ready: what's
+      missing is an Apple Developer Program membership, a Developer ID Application certificate, an App
+      Store Connect API key, and the six repository secrets that hold them.
+- [ ] **Next: Release notes from the changelog.** Have the release workflow copy the version's
+      `CHANGELOG.md` section into the GitHub release, so the two never differ.
 - [ ] **Next: Mention new versions.** Check the GitHub releases feed (opt-in, or with Homebrew's
       `livecheck`) and show "Version X is available: `brew upgrade --cask pass-macos`". Don't build an
       auto-updater: Homebrew owns the install.
