@@ -116,6 +116,11 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   `PASS_MACOS_DEMO_SCENARIO=lock-check` tests this, answering the prompt with `demoAuthenticator`.
 - **Touch ID gates go through `AppModel.whenAuthorized` / `authorize`**. Any new way to show, copy or
   type a secret must use them (`sensitive: true` for copies).
+- **Recently Deleted reads git, writes through pass** (`DeletedEntries`): the list comes from `git log
+  --diff-filter=D` (read-only, `GitInfo`), leaving out `pass mv` commits and paths that exist again. Restore
+  (`StoreEditor.restore`) pipes the last version from `git show` into gpg and on into `pass insert`, after
+  `unlock()`. The decrypted last version uses `historyVersion`, so lock and selection changes clear it.
+  Tree ids start with `DeletedEntry.idPrefix` (`trash:`), which is never a store path.
 - **The health report keeps names, not secrets** (`HealthAudit`): it decrypts like content search (after
   `unlock()`, only when asked), compares passwords by SHA-256 inside `run`, and the `HealthReport` holds entry
   paths and labels only. It is cleared on lock.

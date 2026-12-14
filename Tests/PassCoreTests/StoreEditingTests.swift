@@ -122,3 +122,45 @@ import Testing
         #expect(StoreEdit.duplicateName(for: top, in: root) == "solo copy")
     }
 }
+
+@Suite struct DeletedEntriesTests {
+    static let a = String(repeating: "a", count: 40), b = String(repeating: "b", count: 40)
+    static let c = String(repeating: "c", count: 40), d = String(repeating: "d", count: 40)
+
+    @Test func readsDeletionsFromGitLog() {
+        let log = """
+        \u{1e}\(Self.a)\0\(Self.b)\0Alex\02026-12-10T10:00:00+00:00\0Remove web/github from store.
+
+        D\tstore/web/github.gpg
+        \u{1e}\(Self.b)\0\(Self.c) \(Self.d)\0Alex\02026-12-09T10:00:00+00:00\0Rename old to new.
+
+        D\tstore/old.gpg
+        \u{1e}\(Self.c)\0\(Self.d)\0Alex\02026-12-08T10:00:00+00:00\0Remove things
+
+        D\tstore/web/github.gpg
+        D\tstore/back.gpg
+        D\tstore/.gpg-id
+        D\tstore/notes.txt
+        D\tother/x.gpg
+        """
+        let entries = DeletedEntries.parse(log, prefix: "store/") { $0 == "back" }
+        // Newest deletion per path; moves, files that exist again and non-entries are left out.
+        #expect(entries.map(\.path) == ["web/github"])
+        let github = entries[0]
+        #expect(github.deletedIn == Self.a && github.lastVersion.hash == Self.b)
+        #expect(github.lastVersion.repositoryPath == "store/web/github.gpg" && github.lastVersion.entryName == "store/web/github")
+        #expect(github.name == "github" && github.folder == "web" && github.id.hasPrefix(DeletedEntry.idPrefix))
+    }
+
+    @Test func restoresUnderAFreeName() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("restore-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("web"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let version = EntryHistory.Version(hash: Self.b, shortHash: "bbbbbbb", author: "", date: .now, subject: "", repositoryPath: "web/github.gpg")
+        let entry = DeletedEntry(path: "web/github", deletedIn: Self.a, date: .now, author: "", subject: "", lastVersion: version)
+        #expect(DeletedEntries.restorePath(for: entry, in: root) == "web/github")
+        try Data().write(to: root.appendingPathComponent("web/github.gpg"))
+        try Data().write(to: root.appendingPathComponent("web/github restored.gpg"))
+        #expect(DeletedEntries.restorePath(for: entry, in: root) == "web/github restored 2")
+    }
+}

@@ -48,6 +48,10 @@ and your phone app keep working alongside it.
   words from the [EFF Large Wordlist](https://www.eff.org/dice) (6 words ≈ 77 bits), with the strength in bits
 - **Organize the store**: rename, duplicate (`pass cp`), move (or drag and drop) and delete entries and
   folders, and create folders, from the context menu, the File menu or the toolbar
+- **Recently Deleted** at the bottom of the tree: entries deleted with git (`pass rm`, here or anywhere
+  else), newest first. Select one to see when it was deleted, decrypt its last version (masked until
+  revealed), or Restore it, which re-encrypts it for the folder's current keys and commits. Drop an
+  entry on it to delete it.
 - **Git sync**: commit, fetch, pull and push from the Git menu or the sync button under the tree, with
   marks in the tree for entries that are new, changed, not pushed or in conflict
 - **Live updates** when other tools change the store (`pass`, Finder, `git pull`, a sync app). Renamed
@@ -109,6 +113,7 @@ and your phone app keep working alongside it.
 | ![Expired password](docs/images/expired.png) Expiry warning | ![Image preview](docs/images/attachment.png) Binary entry preview |
 | ![Locked](docs/images/locked.png) Locked | ![Folder details](docs/images/folder.png) Folder details |
 | ![Entry editor](docs/images/editor.png) Entry editor | ![Password generator](docs/images/generator.png) Password generator |
+| ![Recently Deleted](docs/images/trash.png) Recently Deleted | |
 | ![Health report](docs/images/health.png) Health report | ![New entry from a template](docs/images/new-entry.png) New entry from a template |
 
 ## Install

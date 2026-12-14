@@ -199,6 +199,19 @@ struct IntegrationTests {
         let copies = await GitInfo.git(["log", "--format=%s"], configuration: sandbox.config) ?? ""
         #expect(copies.contains("Copy web/example to web/example copy"))
         #expect(await GitSync.treeStatus(configuration: sandbox.config)?.isEmpty == true)
+
+        // Recently deleted: pass rm shows up, a move doesn't; restoring brings back the last version.
+        let before = try await read("web2/example")
+        try await editor.delete(StoreNode(kind: .entry, name: "example", path: "web2/example", children: nil, entryCount: 1))
+        try await editor.move(StoreNode(kind: .entry, name: "example copy", path: "web2/example copy", children: nil, entryCount: 1),
+                              to: "web2/moved")
+        var deleted = await DeletedEntries.list(configuration: sandbox.config)
+        #expect(deleted.map(\.path) == ["web2/example"])
+        try await editor.restore(deleted[0], to: DeletedEntries.restorePath(for: deleted[0], in: sandbox.config.storeURL))
+        #expect(try await read("web2/example") == before)
+        deleted = await DeletedEntries.list(configuration: sandbox.config)
+        #expect(deleted.isEmpty)
+        #expect(await GitSync.treeStatus(configuration: sandbox.config)?.isEmpty == true)
     }
 
     @Test func deletesToTrashWithoutGit() async throws {

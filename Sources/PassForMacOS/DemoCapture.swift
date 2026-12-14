@@ -209,6 +209,18 @@ final class DemoDirector {
             settings.close()
         }
 
+        // Recently deleted, with the other folders folded so the Trash is in view.
+        for folder in model.expandedFolders { model.setExpanded(folder, false) }
+        model.setExpanded(DeletedEntry.trashID, true)
+        if let deleted = model.deletedEntries.first {
+            model.selection = deleted.id
+            model.showLastVersion(of: deleted)
+            await waitUntil { if case .loaded = self.model.historyVersion { true } else { false } }
+            await pause(0.8)
+            save(window, "trash")
+            model.selection = nil
+        }
+
         // Health report (no breach check, no site icons: nothing goes online).
         UserDefaults.standard.set(BreachCheck.off.rawValue, forKey: SettingsKey.breachCheck)
         model.showHealthReport()
@@ -691,6 +703,34 @@ final class DemoDirector {
         if let finance = model.nodeIndex["Finance/"] {
             await attempt("duplicate a folder") { try await self.model.duplicate(finance, as: "Finance copy") }
             check("the folder copy has its entries", exists("Finance copy/visa.gpg") && exists("Finance copy/acme-bank.gpg"))
+        }
+
+        // Recently deleted: the demo store's deleted entry, then one deleted here, then restore.
+        check("trash lists the demo's deleted entry", model.deletedEntries.contains { $0.path == "Shopping/old-forum" })
+        check("moves and renames aren't listed as deleted", model.deletedEntries.allSatisfy { model.nodeIndex[$0.path] == nil })
+        let visaText = await decrypted("Finance/visa")
+        if let visa = model.nodeIndex["Finance/visa"] { await model.delete(visa) }
+        check("a deleted entry appears in the trash", await waitFor { self.model.deletedEntries.first?.path == "Finance/visa" })
+        model.setExpanded(DeletedEntry.trashID, true)
+        check("tree shows Recently Deleted", await treeShows { $0.contains("Recently Deleted") || $0.contains("Deleted") })
+        if let visa = model.deletedEntries.first(where: { $0.path == "Finance/visa" }) {
+            model.selection = visa.id
+            check("selecting it shows the deleted entry", { if case .deleted(let e) = self.model.detail { e == visa } else { false } }())
+            model.showLastVersion(of: visa)
+            let loaded = await waitFor {
+                if case .loaded(_, .text(let entry)) = self.model.historyVersion { entry.password == "2468" } else { false }
+            }
+            check("its last version decrypts", loaded)
+            model.lock(.manual)
+            check("locking clears the decrypted version", model.historyVersion == nil)
+            model.demoUnlock()
+            check("restore keeps the old name when it's free", model.restorePath(for: visa) == "Finance/visa")
+            model.selection = visa.id
+            model.restore(visa)
+            check("restore selects the entry", await waitFor { self.model.selection == "Finance/visa" })
+            check("restored exactly", await decrypted("Finance/visa") == visaText)
+            check("restored entry leaves the trash", !model.deletedEntries.contains(visa))
+            check("pass committed the restore", await lastSubject() == "Add given password for Finance/visa to store.")
         }
 
         // Shortcuts that would clash with standard menu items.

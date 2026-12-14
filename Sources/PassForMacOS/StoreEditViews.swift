@@ -311,7 +311,7 @@ private struct DeleteConfirmation: ViewModifier {
             : "This deletes \(node.path)."
         switch model.deleteMethod {
         case .gitCommit:
-            return what + " pass rm commits the deletion, so it can be restored from the store’s git history (and stays on the remote until you push)."
+            return what + " pass rm commits the deletion: it appears under Recently Deleted at the bottom of the tree, where it can be restored from git history (and it stays on the remote until you push)."
         case .trash:
             return what + " The store has no git history, so it is moved to the Trash."
         }

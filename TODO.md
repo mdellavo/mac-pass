@@ -112,7 +112,7 @@ generator, rename, move, delete, new folders, git commit, fetch, pull and push, 
 - [ ] **Later: Password history in the entry** (1Password's per-item password history). Reconstruct
       earlier passwords from git history (already decryptable) and show them in a "Previous passwords"
       list behind a reveal.
-- [ ] **Later: Recently deleted** (1Password's Archive, KeePassXC's recycle bin).
+- [x] **Recently deleted** (1Password's Archive, KeePassXC's recycle bin).
   - Deleting from a git store is already recoverable: list deleted entries from `git log --diff-filter=D`
     and offer "Restore", which checks out the file and commits it.
 - [ ] **Maybe: Travel Mode** (1Password). Mark folders as safe for travel, and hide the rest of the

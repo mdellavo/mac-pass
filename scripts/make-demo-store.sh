@@ -144,6 +144,15 @@ username: admin
 url: http://printer.example.com"
 unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
 
+# A deleted entry, for Recently Deleted.
+at "$(date -v-40d '+%Y-%m-%dT09:30:00')"
+add "Shopping/old-forum" "Forum-Old-2019!
+username: alex_dev
+url: https://forum.example.com"
+at "$(date -v-2d '+%Y-%m-%dT18:45:00')"
+pass rm --force "Shopping/old-forum" >/dev/null
+unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
+
 # A binary entry: a made-up QR-style image, stored the way `pass insert -m < file` does.
 python3 - "$DIR/backup-qr.png" <<'PY'
 import random, struct, sys, zlib

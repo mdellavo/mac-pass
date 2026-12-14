@@ -67,6 +67,10 @@ struct DetailView: View {
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if model.entryChangedOnDisk { ChangedOnDiskBanner() }
                 }
+        case .trash:
+            TrashOverview()
+        case .deleted(let entry):
+            DeletedEntryView(entry: entry)
         case .removed(let name, let wasFolder):
             ContentUnavailableView {
                 Label(wasFolder ? "Folder Removed" : "Entry Removed", systemImage: "questionmark.folder")

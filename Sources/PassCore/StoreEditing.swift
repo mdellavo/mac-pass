@@ -150,6 +150,19 @@ public struct StoreEditor: Sendable {
     /// (`replacing: false`) is refused if the name is taken; `--force` is always passed because
     /// pass would otherwise read its "overwrite?" answer from the same stdin as the secret.
     public func insert(_ path: String, text: String, replacing: Bool) async throws {
+        try await insert(path, data: Data(text.utf8), replacing: replacing)
+    }
+
+    /// Restores a deleted entry: decrypts its last version from git history (piped, never on
+    /// disk) and writes it to `path` with `pass insert`, which encrypts it for that folder's
+    /// current keys and commits. Binary entries are restored byte for byte. `path` must be free.
+    public func restore(_ entry: DeletedEntry, to path: String) async throws {
+        let data = try await EntryHistory.decrypt(entry.lastVersion, configuration: configuration)
+        try await insert(path, data: data, replacing: false)
+    }
+
+    /// `insert` for any bytes (binary entries included).
+    public func insert(_ path: String, data: Data, replacing: Bool) async throws {
         let file = try StorePaths.fileURL(forEntry: path, in: configuration.storeURL)
         for component in path.split(separator: "/") { _ = try StoreEdit.validateName(String(component)) }
         let exists = FileManager.default.fileExists(atPath: file.path)
@@ -157,7 +170,7 @@ public struct StoreEditor: Sendable {
             throw StoreEditError.alreadyExists(path)
         }
         if replacing, !exists { throw PassError.entryNotFound(path) }
-        try await pass(["insert", "--multiline", "--force", path], input: Data(text.utf8))
+        try await pass(["insert", "--multiline", "--force", path], input: data)
     }
 
     /// Creates an empty folder. Git does not track empty folders, so nothing is committed until

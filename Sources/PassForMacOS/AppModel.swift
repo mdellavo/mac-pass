@@ -118,6 +118,10 @@ enum DetailState {
     case locked(StoreNode, LockReason)
     /// The selected entry or folder was deleted or moved out of the store.
     case removed(name: String, wasFolder: Bool)
+    /// The Trash row in the tree: recently deleted entries.
+    case trash
+    /// A recently deleted entry, from git history.
+    case deleted(DeletedEntry)
 }
 
 /// Progress of the opt-in search inside entries.
@@ -178,6 +182,8 @@ final class AppModel {
     }
     /// The health report (names and issue labels only), cleared on lock.
     private(set) var health: HealthState = .idle
+    /// Entries deleted in git history and not in the store today, newest first (names only).
+    private(set) var deletedEntries: [DeletedEntry] = []
     @ObservationIgnored private var healthTask: Task<Void, Never>?
     /// Entry path → site host from `url:` fields seen in opened entries and the health report.
     /// In memory only; used to pick site icons.
@@ -390,7 +396,7 @@ final class AppModel {
             nodeIndex = snapshot.index()
             storeError = nil
             remapContentSearchResults()
-            if let selection {
+            if let selection, !selection.hasPrefix(DeletedEntry.idPrefix) { // Trash items are checked in refreshGitState
                 if let node = nodeIndex[selection] {
                     retargetDetail(to: node)
                     checkOpenEntryOnDisk()
@@ -436,7 +442,7 @@ final class AppModel {
     private var openNode: StoreNode? {
         switch detail {
         case .folder(let node), .loading(let node), .loaded(let node, _), .failed(let node, _), .locked(let node, _): node
-        case .empty, .removed: nil
+        case .empty, .removed, .trash, .deleted: nil
         }
     }
 
@@ -539,7 +545,7 @@ final class AppModel {
         case .loaded(_, let content): detail = .loaded(node, content)
         case .failed(_, let error): detail = .failed(node, error)
         case .locked(_, let reason): detail = .locked(node, reason)
-        case .loading, .empty, .removed: return
+        case .loading, .empty, .removed, .trash, .deleted: return
         }
         if node.kind == .entry { Task { await loadMetadata(for: node) } }
     }
@@ -591,6 +597,16 @@ final class AppModel {
         entryHistory = []
         showHistory = false
         clearHistoryVersion()
+        if let selection, selection.hasPrefix(DeletedEntry.idPrefix) {
+            if selection == DeletedEntry.trashID {
+                detail = .trash
+            } else if let entry = deletedEntries.first(where: { $0.id == selection }) {
+                detail = .deleted(entry)
+            } else {
+                detail = .empty
+            }
+            return
+        }
         guard let selection, let node = nodeIndex[selection] else {
             detail = .empty
             return
@@ -1210,6 +1226,12 @@ extension AppModel {
     func refreshGitState() async {
         gitStatus = await GitInfo.status(configuration: configuration)
         gitTree = gitStatus == nil ? GitTreeStatus() : await GitSync.treeStatus(configuration: configuration) ?? GitTreeStatus()
+        let deleted = gitStatus == nil ? [] : await DeletedEntries.list(configuration: configuration)
+        if deleted != deletedEntries { deletedEntries = deleted }
+        // A deleted entry that was restored (here or elsewhere) leaves the Trash.
+        if case .deleted(let entry) = detail, !deleted.contains(entry) {
+            selection = deleted.isEmpty ? nil : DeletedEntry.trashID
+        }
     }
 
     var isGitRepository: Bool { gitStatus != nil }
@@ -1735,6 +1757,44 @@ extension AppModel {
             } catch {
                 report("Couldn’t Change the Password", error)
             }
+        }
+    }
+}
+
+// MARK: - Recently deleted
+
+extension AppModel {
+    /// Decrypts the last version of a deleted entry for viewing (as history does): it lives in
+    /// `historyVersion`, masked until revealed, and is cleared on lock and selection change.
+    func showLastVersion(of entry: DeletedEntry) {
+        Task {
+            guard await unlock() else { return }
+            selectHistoryVersion(entry.lastVersion)
+        }
+    }
+
+    func restorePath(for entry: DeletedEntry) -> String {
+        DeletedEntries.restorePath(for: entry, in: configuration.storeURL)
+    }
+
+    /// Restores a deleted entry with `pass insert` (re-encrypted for the folder's current keys and
+    /// committed) under its old name, or "name restored" if that is taken, and selects it.
+    func restore(_ entry: DeletedEntry) {
+        Task {
+            guard await unlock() else { return }
+            let path = restorePath(for: entry)
+            do {
+                try await perform("Restoring “\(entry.name)”…") {
+                    try await StoreEditor(configuration: self.configuration).restore(entry, to: path)
+                }
+            } catch {
+                report("Couldn’t Restore “\(entry.name)”", error)
+                return
+            }
+            await reloadStore()
+            await refreshGitState()
+            reveal(inTree: path)
+            selection = path
         }
     }
 }

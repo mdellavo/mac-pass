@@ -118,6 +118,7 @@ struct SidebarView: View {
                     }
                     Section {
                         ForEach(model.nodes) { TreeNodeView(node: $0) }
+                        if model.isGitRepository { TrashRow() }
                     } header: {
                         StoreSectionHeader()
                     }
