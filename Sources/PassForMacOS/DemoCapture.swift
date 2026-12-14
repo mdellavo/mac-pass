@@ -165,8 +165,12 @@ final class DemoDirector {
         model.showDiagnostics = false
         await pause(0.6)
 
-        // Lock.
+        // Field types: card number, phone and address actions.
         await open("Finance/acme-bank")
+        await pause(0.6)
+        save(window, "field-types")
+
+        // Lock.
         model.lock(.manual)
         await pause(0.5)
         save(window, "locked")

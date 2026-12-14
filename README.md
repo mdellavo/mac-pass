@@ -29,8 +29,11 @@ and your phone app keep working alongside it.
 - **Raw view** (⌥⌘U) of the decrypted text exactly as stored, with secrets still masked
 - **One-time codes** (TOTP, including Steam Guard) with a live countdown, read from `otpauth://` lines
   as written by pass-otp
-- **Tags and expiry dates** from `tags:` and `expires:` fields, with a warning when a password has
-  expired or expires within 30 days
+- **Tags and expiry dates** from `tags:` and `expires:` fields (card dates such as `08/27` too), with a
+  warning when an entry has expired or expires within 30 days
+- **Field types**: `email:` opens Mail, `phone:` (and `mobile:`, `tel:`…) calls with FaceTime or your
+  iPhone, `street address:` (and `address:` when it isn't a website) opens in Maps, and secret numbers
+  written in groups, like `card number: 4111 1111 1111 1111`, can be copied without the spaces
 - **Entry history** (⇧⌘H) from the store's git log, following renames. Pick a version to decrypt it
   and see which fields changed since, by name. **Restore This Version** saves it back with `pass insert`
   (re-encrypted for the folder's current keys and committed), so the version it replaces stays in history.
@@ -127,6 +130,7 @@ and your phone app keep working alongside it.
 | ![Entry editor](docs/images/editor.png) Entry editor | ![Password generator](docs/images/generator.png) Password generator |
 | ![Recently Deleted](docs/images/trash.png) Recently Deleted | ![Delete permanently](docs/images/delete-permanently.png) Delete permanently |
 | ![Health report](docs/images/health.png) Health report | ![New entry from a template](docs/images/new-entry.png) New entry from a template |
+| ![Field types](docs/images/field-types.png) Card, phone and address fields | |
 
 ## Install
 

@@ -118,6 +118,9 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - **Incoming and outgoing changes** (`GitInfo.pendingChanges`, `RemoteChangesSheet`) are read-only `git log`
   with `--relative`: commit details and entry names only, never contents. The sheet's fetch failure stays
   in the sheet (`remoteChangesProblem`); the lists are dropped when it closes.
+- **Field types** (`EntryParser.kind`, `PassEntry.Field.phoneURL`, `emailURL`, `mapsURL`, `digitsOnly`): links are
+  built only from fields already shown, never from secrets. `mailto:` accepts one plain address (no `?`, `&`
+  or `%`, so no added recipients or body), `tel:` only a number. Copy Without Spaces is a sensitive copy.
 - **Binary entries are previewed from memory** (`BinaryContent`, `BinaryEntryView`) behind a reveal key.
   Never write them to a temporary file, Quick Look included.
 - **Nothing decrypts while `AppModel.isLocked`.** With `unlockWithTouchID` on (the default) the app starts

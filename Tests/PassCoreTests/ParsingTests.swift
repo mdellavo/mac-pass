@@ -3,6 +3,46 @@ import Testing
 @testable import PassCore
 
 @Suite struct EntryParserTests {
+    @Test func recognisesPhoneEmailAndAddressFields() {
+        let entry = EntryParser.parse(text: """
+            pw
+            phone: +1 (555) 010-0199
+            mobile: call reception
+            email: alex@example.com
+            email address: not an address
+            street address: 1 Infinite Loop, Cupertino, CA
+            address: example.com
+            address: 10 Downing Street, London
+            card number: 4111 1111 1111 1111
+            pin: 1234
+            account number: 12-34-56
+            """)
+        func field(_ key: String, _ index: Int = 0) -> PassEntry.Field {
+            entry.fields.filter { $0.key == key }[index]
+        }
+        #expect(field("phone").kind == .phone)
+        #expect(field("phone").phoneURL?.absoluteString == "tel:+15550100199")
+        #expect(field("mobile").kind == .phone && field("mobile").phoneURL == nil) // words: no call button
+        #expect(field("email").emailURL?.absoluteString == "mailto:alex@example.com")
+        #expect(field("email address").kind == .email && field("email address").emailURL == nil)
+        #expect(field("street address").kind == .address)
+        #expect(field("street address").mapsURL?.absoluteString
+                == "https://maps.apple.com/?q=1%20Infinite%20Loop,%20Cupertino,%20CA")
+        #expect(field("address", 0).kind == .url) // a web address stays a URL
+        #expect(field("address", 1).kind == .address)
+        #expect(field("card number").digitsOnly == "4111111111111111")
+        #expect(field("pin").digitsOnly == nil) // no groups: nothing to strip
+        #expect(field("account number").digitsOnly == "123456")
+        #expect(field("phone").digitsOnly == nil) // not secret
+    }
+
+    @Test func emailLinksCarryNoExtraParts() {
+        for value in ["a@b.c?subject=x", "a@b.c&cc=d@e.f", "a b@c.d", "@b.c", "a@b", "a@b@c.d"] {
+            let field = PassEntry.Field(id: 0, key: "email", value: value, kind: .email)
+            #expect(field.emailURL == nil, "\(value)")
+        }
+    }
+
     @Test func passwordOnly() {
         let entry = EntryParser.parse(text: "hunter2\n")
         #expect(entry.password == "hunter2")

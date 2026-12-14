@@ -242,7 +242,39 @@ struct FieldRow: View {
             case .expiry:
                 ExpiryValue(field: field)
             case _ where field.isSensitive:
-                SecretValue(value: field.value, revealKey: RevealKey.field(field.id), copyLabel: field.displayName)
+                HStack(spacing: 8) {
+                    SecretValue(value: field.value, revealKey: RevealKey.field(field.id), copyLabel: field.displayName)
+                    if let digits = field.digitsOnly {
+                        CopyButton(value: digits, label: "\(field.displayName) Without Spaces", sensitive: true,
+                                   symbol: "textformat.123")
+                    }
+                }
+            case .email:
+                HStack(spacing: 8) {
+                    if let url = field.emailURL {
+                        Link(field.value, destination: url)
+                            .help("Write to \(field.value) in Mail")
+                    } else {
+                        Text(field.value).textSelection(.enabled)
+                    }
+                    CopyButton(value: field.value, label: field.displayName)
+                }
+            case .phone:
+                HStack(spacing: 8) {
+                    Text(field.value).textSelection(.enabled)
+                    if let url = field.phoneURL {
+                        ActionButton(url: url, symbol: "phone", label: "Call \(field.value)")
+                    }
+                    CopyButton(value: field.value, label: field.displayName)
+                }
+            case .address:
+                HStack(spacing: 8) {
+                    Text(field.value).textSelection(.enabled).multilineTextAlignment(.trailing)
+                    if let url = field.mapsURL {
+                        ActionButton(url: url, symbol: "map", label: "Open in Maps (sends the address to Apple Maps)")
+                    }
+                    CopyButton(value: field.value, label: field.displayName)
+                }
             case .url:
                 HStack(spacing: 8) {
                     if let url = Self.webURL(field.value) {
@@ -267,6 +299,21 @@ struct FieldRow: View {
         guard let url = URL(string: candidate), let scheme = url.scheme?.lowercased(),
               ["http", "https"].contains(scheme), url.host != nil else { return nil }
         return url
+    }
+}
+
+/// A small borderless button that opens a link (call, map).
+struct ActionButton: View {
+    @Environment(\.openURL) private var openURL
+    let url: URL
+    let symbol: String
+    let label: String
+
+    var body: some View {
+        Button { openURL(url) } label: { Image(systemName: symbol) }
+            .buttonStyle(.borderless)
+            .help(label)
+            .accessibilityLabel(label)
     }
 }
 
@@ -298,7 +345,11 @@ struct ExpiryValue: View {
         if let date = ExpiryDate.parse(field.value) {
             let status = ExpiryStatus(expiry: date, now: .now)
             VStack(alignment: .trailing, spacing: 1) {
-                Text(date, format: .dateTime.year().month().day())
+                if ExpiryDate.isMonthOnly(field.value) {
+                    Text(date, format: .dateTime.year().month(.wide))
+                } else {
+                    Text(date, format: .dateTime.year().month().day())
+                }
                 Text(status.summary)
                     .font(.caption)
                     .foregroundStyle(status.color)
@@ -315,7 +366,7 @@ struct ExpiryBanner: View {
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
-                Text(status.isExpired ? "This password has expired" : "This password expires soon")
+                Text(status.isExpired ? "This entry has expired" : "This entry expires soon")
                     .fontWeight(.semibold)
                 Text(status.summary).foregroundStyle(.secondary)
             }
@@ -381,10 +432,11 @@ struct CopyButton: View {
     let label: String
     /// Passwords and secret fields: may need Touch ID first.
     var sensitive = false
+    var symbol = "doc.on.doc"
 
     var body: some View {
         Button { model.copy(value, label: label, sensitive: sensitive) } label: {
-            Image(systemName: "doc.on.doc")
+            Image(systemName: symbol)
         }
         .buttonStyle(.borderless)
         .help("Copy \(label)")

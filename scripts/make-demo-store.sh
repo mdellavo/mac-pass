@@ -89,6 +89,9 @@ username: alexdevlin
 url: https://bank.example.com
 pin: 4821
 security answer: Blue Heron
+card number: 4000 1234 5678 9010
+phone: +1 (555) 010-0142
+street address: 200 Market Street, Springfield
 tags: finance
 
 Branch: Main Street, account ending 4417."

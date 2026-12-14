@@ -5,7 +5,7 @@ import Foundation
 /// an `otpauth://` line is a one-time-code secret, and everything else is notes.
 public struct PassEntry: Sendable, Equatable {
     public struct Field: Identifiable, Sendable, Equatable {
-        public enum Kind: Sendable, Equatable { case username, email, url, otp, secret, tags, expiry, text }
+        public enum Kind: Sendable, Equatable { case username, email, url, otp, secret, tags, expiry, phone, address, text }
 
         /// Position among the entry's fields (keys can repeat, so they cannot be the id).
         public let id: Int
@@ -122,8 +122,12 @@ public enum EntryParser {
     static func kind(forKey key: String, value: String) -> PassEntry.Field.Kind {
         let k = key.lowercased()
         if ["user", "username", "user name", "login", "account", "userid", "user id"].contains(k) { return .username }
-        if ["email", "e-mail", "mail"].contains(k) { return .email }
-        if ["url", "website", "site", "web", "link", "uri", "address"].contains(k) { return .url }
+        if ["email", "e-mail", "mail", "email address", "e-mail address"].contains(k) { return .email }
+        if ["url", "website", "site", "web", "link", "uri"].contains(k) { return .url }
+        // "address" alone was a URL key before it was a postal one: keep web addresses as URLs.
+        if k == "address" { return looksLikeWebAddress(value) ? .url : .address }
+        if addressKeys.contains(k) { return .address }
+        if phoneKeys.contains(k) { return .phone }
         if ["otp", "totp", "otpauth"].contains(k) { return .otp }
         if PassEntry.tagKeys.contains(k) { return .tags }
         if PassEntry.expiryKeys.contains(k) { return .expiry }
@@ -133,9 +137,71 @@ public enum EntryParser {
         return .text
     }
 
+    static let phoneKeys: Set<String> = [
+        "phone", "phone number", "telephone", "tel", "mobile", "mobile number", "mobile phone", "cell", "cell phone",
+        "home phone", "work phone", "office phone",
+    ]
+    static let addressKeys: Set<String> = [
+        "street address", "street", "home address", "work address", "postal address", "mailing address",
+        "billing address", "shipping address",
+    ]
+
+    static func looksLikeWebAddress(_ value: String) -> Bool {
+        value.contains("://") || (!value.contains(" ") && value.contains(".") && !value.contains("@"))
+    }
+
     /// Field names that are secret but contain none of the hints above. `SearchQuery` refuses
     /// filters on these too.
     static let secretKeys: Set<String> = [
         "pwd", "pw", "passwd", "pword", "card number", "account number", "iban", "ssn", "social security number", "tax id",
     ]
+}
+
+/// Actions the viewer offers for some field types. Every one of them works on a field already
+/// shown; none decrypts anything.
+extension PassEntry.Field {
+    /// `tel:` for phone fields whose value is only a number (digits, spaces, `+`, `(`, `)`, `-`, `.`).
+    public var phoneURL: URL? {
+        guard kind == .phone else { return nil }
+        let value = value.trimmingCharacters(in: .whitespaces)
+        guard value.allSatisfy({ $0.isASCII && ($0.isNumber || " +()-./".contains($0)) }),
+              value.filter(\.isNumber).count >= 3, !value.dropFirst().contains("+") else { return nil }
+        let dialable = value.filter { $0.isNumber || $0 == "+" }
+        return URL(string: "tel:" + dialable)
+    }
+
+    /// `mailto:` for email fields holding one plain address (no query parts that could add a
+    /// subject, body or other recipients).
+    public var emailURL: URL? {
+        guard kind == .email else { return nil }
+        let value = value.trimmingCharacters(in: .whitespaces)
+        let parts = value.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, parts[1].contains("."), !parts[1].hasSuffix("."),
+              value.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "._+-@".contains($0)) })
+        else { return nil }
+        return URL(string: "mailto:" + value)
+    }
+
+    /// Opens the address in Maps (Apple Maps links open the Maps app; it sends the address to
+    /// Apple to look it up).
+    public var mapsURL: URL? {
+        guard kind == .address, !value.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "maps.apple.com"
+        components.path = "/"
+        components.queryItems = [URLQueryItem(name: "q", value: value.trimmingCharacters(in: .whitespaces))]
+        return components.url
+    }
+
+    /// For a secret written in groups, such as a card number (`4111 1111 1111 1111`) or an account
+    /// number (`1234-5678`): the digits alone, for forms that refuse spaces. `nil` otherwise.
+    public var digitsOnly: String? {
+        guard isSensitive, kind != .otp else { return nil }
+        let value = value.trimmingCharacters(in: .whitespaces)
+        guard value.contains(where: { $0 == " " || $0 == "-" }),
+              value.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == " " || $0 == "-") }) else { return nil }
+        let digits = value.filter(\.isNumber)
+        return digits.count >= 6 ? digits : nil
+    }
 }

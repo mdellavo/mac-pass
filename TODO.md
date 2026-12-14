@@ -211,7 +211,7 @@ rewrite stays Delete Permanently.
       Identity, Bank Account, Wi-Fi, SSH Key, API Credential and Software License). "New Entry" offers a
       template that fills in `key:` lines, for example `card number:`, `expiry:` and `cvv:`, with secret
       keys masked. These are still plain pass entries, so other clients read them fine.
-- [ ] **Next: Custom field types in the viewer.**
+- [x] **Custom field types in the viewer.**
   - Recognize `phone:`, `email:` (as mailto), address, and month/year card expiry.
   - Add actions: call, open in Maps, and copy without spaces for card numbers.
 - [ ] **Later: Links between entries** (1Password's related items, KeePassXC's `{REF:…}`). Support a

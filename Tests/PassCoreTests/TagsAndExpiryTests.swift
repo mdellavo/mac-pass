@@ -34,6 +34,20 @@ import Testing
         }
     }
 
+    @Test func parsesCardExpiryMonths() throws {
+        let short = try #require(ExpiryDate.parse("08/27", calendar: calendar))
+        #expect(calendar.dateComponents([.year, .month, .day], from: short) == DateComponents(year: 2027, month: 8, day: 31))
+        let long = try #require(ExpiryDate.parse("2/2028", calendar: calendar))
+        #expect(calendar.dateComponents([.year, .month, .day], from: long) == DateComponents(year: 2028, month: 2, day: 29))
+        #expect(ExpiryDate.isMonthOnly("08/27") && ExpiryDate.isMonthOnly("2028-02"))
+        #expect(!ExpiryDate.isMonthOnly("2027-03-31") && !ExpiryDate.isMonthOnly("never"))
+        for bad in ["13/27", "00/27", "08/7", "08-27", "08/027", "8/27/1"] {
+            #expect(ExpiryDate.parse(bad, calendar: calendar) == nil, "\(bad)")
+        }
+        let card = EntryParser.parse(text: "1234\ncard number: 4111 1111 1111 1111\nexpires: 01/20\n")
+        #expect(card.expiryStatus()?.isExpired == true)
+    }
+
     @Test func expiryStatusCountsWholeDays() {
         let now = day(2026, 12, 13)
         #expect(ExpiryStatus(expiry: day(2026, 12, 12), now: now, calendar: calendar) == .expired(daysAgo: 1))

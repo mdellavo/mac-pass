@@ -10,6 +10,10 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
 - **Sync at launch** (Settings ▸ General ▸ Git, off by default): pulls, then pushes, in the
   background when the app opens. If it fails (offline, or both sides changed), a line under the
   tree says so instead of an alert.
+- **Field types in the viewer**: email fields open Mail, phone fields have a Call button, address
+  fields open in Maps, and secret numbers written in groups (card and account numbers) have a second
+  copy button that leaves out the spaces. Card expiry dates (`08/27`, `08/2027`) count as expiry
+  dates, so expired cards get the warning.
 - **Push after each change** (Settings ▸ General ▸ Git, off by default): a moment after a save,
   rename, move, duplicate, delete, restore or commit made in the app, pulls (fast-forward only), then
   pushes, once for a burst of changes. A failure shows as a line under the tree, not an alert.
@@ -18,6 +22,11 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
   deletes. Names and commit details only: nothing is decrypted.
 - **Restore an earlier version** from an entry's history: Restore This Version saves it again with
   pass, encrypted for the folder's current keys, and commits. The version it replaces stays in history.
+
+### Changed
+- The expiry banner says "This entry has expired" rather than "This password has expired", since
+  the date can belong to a card or a key.
+- An `address:` field that isn't a website is now an address, not a URL.
 
 ## [0.4.1] - 2026-12-14
 

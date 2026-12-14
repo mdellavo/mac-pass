@@ -79,10 +79,12 @@ public enum ExpiryStatus: Sendable, Equatable {
 
 public enum ExpiryDate {
     /// Reads `2027-03-31`, `2027/03/31`, `2027-03` (the last day of that month) and full
-    /// ISO 8601 times. Ambiguous forms such as `03/04/2027` are not guessed at.
+    /// ISO 8601 times, and card dates: `03/27` and `03/2027` (also the last day of the month).
+    /// Ambiguous forms such as `03/04/2027` are not guessed at.
     public static func parse(_ text: String, calendar: Calendar = .current) -> Date? {
         let value = text.trimmingCharacters(in: .whitespaces)
         if let date = try? Date(value, strategy: .iso8601) { return date }
+        if let (month, year) = cardMonth(value) { return lastDay(year: year, month: month, calendar: calendar) }
         let parts = value.split(whereSeparator: { $0 == "-" || $0 == "/" || $0 == "." })
         guard (2...3).contains(parts.count), parts[0].count == 4,
               parts.allSatisfy({ $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) }),
@@ -96,7 +98,28 @@ public enum ExpiryDate {
                   calendar.component(.month, from: date) == month else { return nil } // e.g. 2027-02-30
             return date
         }
-        components.day = 1
+        return lastDay(year: year, month: month, calendar: calendar)
+    }
+
+    /// Whether the text names a month rather than a day (`2027-03`, `03/27`, `03/2027`).
+    public static func isMonthOnly(_ text: String) -> Bool {
+        let value = text.trimmingCharacters(in: .whitespaces)
+        if cardMonth(value) != nil { return true }
+        let parts = value.split(whereSeparator: { $0 == "-" || $0 == "/" || $0 == "." })
+        return parts.count == 2 && parts[0].count == 4 && parse(value) != nil
+    }
+
+    /// `MM/YY` or `MM/YYYY`, as printed on cards. Only `/` separates them, so `03-27` stays unread.
+    static func cardMonth(_ value: String) -> (month: Int, year: Int)? {
+        let parts = value.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, (1...2).contains(parts[0].count), [2, 4].contains(parts[1].count),
+              parts.allSatisfy({ $0.allSatisfy { $0.isASCII && $0.isNumber } }),
+              let month = Int(parts[0]), (1...12).contains(month), let year = Int(parts[1]) else { return nil }
+        return (month, parts[1].count == 2 ? 2000 + year : year)
+    }
+
+    static func lastDay(year: Int, month: Int, calendar: Calendar) -> Date? {
+        var components = DateComponents(year: year, month: month, day: 1)
         guard let first = calendar.date(from: components),
               let range = calendar.range(of: .day, in: .month, for: first) else { return nil }
         components.day = range.count
