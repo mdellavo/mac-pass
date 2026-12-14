@@ -198,6 +198,7 @@ struct GeneralSettingsView: View {
     @AppStorage(SettingsKey.autoTypeSequence) private var autoTypeSequence = AutoType.defaultSequence
     @AppStorage(SettingsKey.siteIcons) private var siteIcons = false
     @AppStorage(SettingsKey.syncOnLaunch) private var syncOnLaunch = false
+    @AppStorage(SettingsKey.pushAfterChanges) private var pushAfterChanges = false
     @State private var autoTypeAllowed = AutoTyper.isAllowed
 
     var body: some View {
@@ -268,10 +269,11 @@ struct GeneralSettingsView: View {
             }
             Section {
                 Toggle("Sync when Pass for macOS opens", isOn: $syncOnLaunch)
+                Toggle("Push after each change", isOn: $pushAfterChanges)
             } header: {
                 Text("Git")
             } footer: {
-                Text("Pulls, then pushes your commits, in the background. It only fast-forwards: if both sides changed, it stops and says so under the tree. Git only moves encrypted files, so nothing is decrypted.")
+                Text("Each pulls, then pushes your commits, in the background: at launch, or a moment after you save, rename, move, duplicate, delete or restore an entry here. It only fast-forwards: if both sides changed, it stops and says so under the tree. Git only moves encrypted files, so nothing is decrypted.")
             }
             Section("Password Store") {
                 HStack {

@@ -60,7 +60,8 @@ and your phone app keep working alongside it.
   branch, tag or stash holds the entry, it says so and stops. Backups and other clones keep their copies.
 - **Git sync**: one Sync step (⌃⌘K, or click the sync button under the tree) pulls, then pushes; it only
   fast-forwards and stops before pushing if both sides changed. Turn on **Sync when Pass for macOS
-  opens** in Settings to do it at every launch, in the background. **Incoming and Outgoing Changes**
+  opens** in Settings to do it at every launch, in the background, and **Push after each change** to do
+  it a moment after you save, rename, move, duplicate, delete or restore an entry. **Incoming and Outgoing Changes**
   (⇧⌃⌘K, or click the branch under the tree) fetches and lists the commits to pull and to push, with the
   entries each one adds, changes, renames or deletes, by name only. Commit, fetch, pull and push are there too,
   in the Git menu and the button's menu, with

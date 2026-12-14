@@ -882,6 +882,37 @@ final class DemoDirector {
         check("a manual sync clears the problem", await waitFor { self.model.storeActivity == nil && self.model.syncProblem == nil })
         UserDefaults.standard.removeObject(forKey: SettingsKey.syncOnLaunch)
 
+        // Push after each change: off by default; when on, one push for a burst of changes, and a
+        // failure shows quietly.
+        if let gitlab = model.nodeIndex["Work/gitlab"] {
+            await attempt("duplicate with pushing off") { try await self.model.duplicate(gitlab, as: "gitlab push") }
+            await pause(3)
+            check("push after changes is off by default", model.gitStatus?.ahead == 1)
+            UserDefaults.standard.set(true, forKey: SettingsKey.pushAfterChanges)
+            await attempt("rename with pushing on") { try await self.model.rename(self.model.nodeIndex["Work/gitlab push"]!, to: "gitlab pushed") }
+            await attempt("duplicate right after") { try await self.model.duplicate(self.model.nodeIndex["Work/gitlab pushed"]!, as: "gitlab pushed 2") }
+            check("a change is pushed a moment later", await waitFor {
+                self.model.storeActivity == nil && self.model.gitStatus?.ahead == 0
+            })
+            check("the remote has the change", await gitOutput(["rev-parse", "HEAD"]) == (await gitOutput(["rev-parse", "@{upstream}"])))
+            let pushedURL = await gitOutput(["remote", "get-url", "origin"])
+            _ = await gitOutput(["remote", "set-url", "origin", store.appendingPathComponent("no-such-remote.git").path])
+            if let copy = model.nodeIndex["Work/gitlab pushed 2"] { await model.delete(copy) }
+            check("a failed push after a change shows quietly, not as an alert", await waitFor {
+                self.model.syncProblem?.summary == "Push after change failed" && self.model.storeActivity == nil
+            } && model.actionError == nil)
+            await pause(0.5)
+            if let window { save(window, "push-problem") }
+            _ = await gitOutput(["remote", "set-url", "origin", pushedURL])
+            if let copy = model.nodeIndex["Work/gitlab pushed"] { await model.delete(copy) }
+            check("the next change pushes and clears the problem", await waitFor {
+                self.model.storeActivity == nil && self.model.syncProblem == nil && self.model.gitStatus?.ahead == 0
+            })
+            UserDefaults.standard.removeObject(forKey: SettingsKey.pushAfterChanges)
+        } else {
+            check("demo store has Work/gitlab", false)
+        }
+
         // The app icon is in the bundle.
         check("app icon is bundled", Bundle.main.infoDictionary?["CFBundleIconFile"] as? String == "AppIcon"
               && Bundle.main.url(forResource: "AppIcon", withExtension: "icns") != nil)

@@ -42,6 +42,8 @@ enum SettingsKey {
     static let siteIcons = "siteIcons"
     /// Sync (pull, then push) once when the app opens.
     static let syncOnLaunch = "syncOnLaunch"
+    /// Sync (pull, then push) shortly after each change the app makes to the store.
+    static let pushAfterChanges = "pushAfterChanges"
     /// `BreachCheck` raw value; off by default.
     static let breachCheck = "breachCheck"
     /// Path of the offline Pwned Passwords file.
@@ -222,8 +224,11 @@ final class AppModel {
         didSet { if !showHistory { clearHistoryVersion() } }
     }
     private(set) var gitStatus: GitInfo.Status?
-    /// Why the sync at launch failed, shown under the tree until dismissed or a sync succeeds.
-    var syncProblem: String?
+    /// Why a background sync (at launch, or after a change) failed, shown under the tree until
+    /// dismissed or a sync succeeds.
+    var syncProblem: SyncProblem?
+    /// Bumped by each store change; a background push runs only for the latest one.
+    @ObservationIgnored private var pushRequest = 0
     /// The Incoming and Outgoing sheet: commits to pull and to push, with entry names only.
     var showRemoteChanges = false {
         didSet { if !showRemoteChanges { remoteChanges = nil; remoteChangesProblem = nil } }
@@ -1324,6 +1329,7 @@ extension AppModel {
             throw error
         }
         await reloadStore()
+        storeChanged()
     }
 
     func suggestedDuplicateName(for node: StoreNode) -> String {
@@ -1344,6 +1350,7 @@ extension AppModel {
             try await StoreEditor(configuration: self.configuration).copy(node, to: path)
         }
         await reloadStore()
+        storeChanged()
         let id = node.kind == .folder ? path + "/" : path
         reveal(inTree: id)
         selection = id
@@ -1396,6 +1403,7 @@ extension AppModel {
         expandedFolders = expandedFolders.filter { !isGone($0) }
         if let selection, isGone(selection) || selection == node.id { self.selection = nil }
         await reloadStore()
+        storeChanged()
     }
 
     // MARK: Git
@@ -1407,6 +1415,7 @@ extension AppModel {
     func commit(message: String) async throws {
         try await perform("Committing…") { try await GitSync(configuration: self.configuration).commitAll(message: message) }
         await refreshGitState()
+        storeChanged()
     }
 
     func fetch() { runGit("Fetching…", failure: "Couldn’t Fetch") { try await $0.fetch() } }
@@ -1440,16 +1449,50 @@ extension AppModel {
             try await perform("Syncing…") { _ = try await sync.sync() }
             syncProblem = nil
         } catch {
-            syncProblem = error.localizedDescription
+            syncProblem = SyncProblem(summary: "Sync at launch failed", title: "Couldn’t Sync at Launch", error: error)
         }
         await reloadStore()
     }
 
-    /// Shows the full reason the launch sync failed.
+    /// Call after each change the app makes to the store (save, rename, move, duplicate, delete,
+    /// restore, commit). With "Push after each change" on, it syncs (pull, then push) a moment
+    /// later, once for a burst of changes such as a drop of several items. Only git runs, so it
+    /// works while locked; a failure shows under the tree, never as an alert, and is not retried.
+    func storeChanged() {
+        guard UserDefaults.standard.bool(forKey: SettingsKey.pushAfterChanges) else { return }
+        pushRequest += 1
+        let request = pushRequest
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            // A later change asked again: that one pushes. Never cancel a push that started.
+            guard request == pushRequest else { return }
+            await pushAfterChange()
+        }
+    }
+
+    private func pushAfterChange() async {
+        // Let another store change or git command finish first (bounded: give up after a minute).
+        for _ in 0..<120 where storeActivity != nil {
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        await refreshGitState()
+        guard UserDefaults.standard.bool(forKey: SettingsKey.pushAfterChanges), storeActivity == nil,
+              canSyncWithRemote, (gitStatus?.ahead ?? 0) > 0 else { return }
+        let sync = GitSync(configuration: configuration)
+        do {
+            try await perform("Pushing…") { _ = try await sync.sync() }
+            syncProblem = nil
+        } catch {
+            syncProblem = SyncProblem(summary: "Push after change failed", title: "Couldn’t Push Your Change", error: error)
+        }
+        await reloadStore()
+    }
+
+    /// Shows the full reason a background sync failed.
     func showSyncProblem() {
         guard let syncProblem else { return }
-        actionErrorTitle = "Couldn’t Sync at Launch"
-        actionError = syncProblem
+        actionErrorTitle = syncProblem.title
+        actionError = syncProblem.message
     }
 
     /// Opens the Incoming and Outgoing sheet: shows what the last fetch knows straight away, then
@@ -1668,6 +1711,7 @@ extension AppModel {
         let stamp = FileStamp.read(file)
         closeEditor()
         await reloadStore()
+        storeChanged()
         // Saved, but the app locked meanwhile: don't put the text back on screen.
         guard lockGeneration == generation else { return }
         showSaved(path, content: EntryParser.parse(text: text), stamp: stamp)
@@ -1867,6 +1911,7 @@ extension AppModel {
                 }
                 let newStamp = FileStamp.read(file)
                 await reloadStore()
+                storeChanged()
                 // Saved, but the app locked meanwhile: neither show nor copy the new password.
                 guard lockGeneration == generation else { return }
                 showSaved(node.path, content: EntryParser.parse(text: text), stamp: newStamp)
@@ -1875,6 +1920,20 @@ extension AppModel {
                 report("Couldn’t Change the Password", error)
             }
         }
+    }
+}
+
+/// A background sync that failed: a short line under the tree, the details on click.
+struct SyncProblem: Equatable {
+    let summary: String
+    let title: String
+    let message: String
+
+    init(summary: String, title: String, error: Error) {
+        self.summary = summary
+        self.title = title
+        message = [error.localizedDescription, (error as? LocalizedError)?.recoverySuggestion]
+            .compactMap { $0 }.joined(separator: "\n\n")
     }
 }
 
@@ -1906,6 +1965,7 @@ extension AppModel {
                 let newStamp = FileStamp.read(file)
                 showHistory = false
                 await reloadStore()
+                storeChanged()
                 // Restored, but the app locked meanwhile: don't put the text back on screen.
                 guard lockGeneration == generation, selection == node.id else { return }
                 if case .text(let entry) = EntryParser.parse(data) {
@@ -1951,6 +2011,7 @@ extension AppModel {
                 return
             }
             await reloadStore()
+            storeChanged()
             await refreshGitState()
             reveal(inTree: path)
             selection = path

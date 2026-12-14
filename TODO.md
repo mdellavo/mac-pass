@@ -99,9 +99,10 @@ rewrite stays Delete Permanently.
 - [x] **Sync at launch** (opt-in), in the background; a failure shows as a line under the tree.
 - [x] **Incoming and outgoing changes**: fetch, then list the commits to pull and to push with the
       entries each one touches, by name only.
-- [ ] **Next: Sync after changes and on a timer** (opt-in), building on sync at launch: push after
-      each save, rename or delete, and pull every N minutes. Debounce, skip while a sheet is open, and
-      never retry in a loop when offline. Failures go to the same quiet line, not alerts.
+- [x] **Push after each change** (opt-in): a moment after each save, rename, move, duplicate, delete,
+      restore or commit, pull then push, once for a burst. Failures go to the same quiet line.
+- [ ] **Next: Sync on a timer** (opt-in): pull every N minutes. Skip while a sheet is open or a change
+      is running, and never retry in a loop when offline. Failures go to the same quiet line, not alerts.
 - [ ] **Next: Explain push and pull failures better.** `GitSyncError` already sorts stderr into a few
       cases. Add the common ones still reported raw: protected branches, a missing remote repository,
       an SSH key not in the agent, an expired HTTPS token. Each gets a sentence and a command to try.

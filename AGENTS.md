@@ -77,7 +77,10 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - **The app's own renames are queued before `pass mv` runs** (`AppModel.expectRename`) and applied in the
   same update as the rescanned tree; otherwise the sidebar drops the selection.
   Sync at launch (`syncOnLaunch`, opt-in) runs only git, so it works while locked; its failures go to
-  `syncProblem` (a line under the tree), never an alert at launch.
+  `syncProblem` (a line under the tree), never an alert at launch. Push after each change
+  (`pushAfterChanges`, opt-in) is the same sync, started by `storeChanged()`: call it after every new kind
+  of store change the app makes. It waits 2 seconds so a burst pushes once, never cancels a push that
+  started, and doesn't retry.
   `PASS_MACOS_DEMO_SCENARIO=edit-check scripts/capture-screenshots.sh` tests editing and git end to end,
   including what the sidebar actually draws (rows rendered and read with Vision OCR).
 - **`StoreNode` equality compares the whole node, children included.** SwiftUI skips redrawing rows whose

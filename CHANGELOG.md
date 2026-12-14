@@ -10,6 +10,9 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
 - **Sync at launch** (Settings ▸ General ▸ Git, off by default): pulls, then pushes, in the
   background when the app opens. If it fails (offline, or both sides changed), a line under the
   tree says so instead of an alert.
+- **Push after each change** (Settings ▸ General ▸ Git, off by default): a moment after a save,
+  rename, move, duplicate, delete, restore or commit made in the app, pulls (fast-forward only), then
+  pushes, once for a burst of changes. A failure shows as a line under the tree, not an alert.
 - **Incoming and Outgoing Changes** (Git menu, ⇧⌃⌘K, or click the branch under the tree): fetches,
   then lists the commits to pull and to push, with the entries each one adds, changes, renames or
   deletes. Names and commit details only: nothing is decrypted.
