@@ -204,7 +204,7 @@ struct GeneratorPanel: View {
     @AppStorage(GeneratorSettings.digits) private var digits = true
     @AppStorage(GeneratorSettings.symbols) private var symbols = true
     @AppStorage(GeneratorSettings.avoidAmbiguous) private var avoidAmbiguous = false
-    @AppStorage(GeneratorSettings.words) private var words = 7
+    @AppStorage(GeneratorSettings.words) private var words = 6
     @AppStorage(GeneratorSettings.separator) private var separator = "-"
     @AppStorage(GeneratorSettings.capitalize) private var capitalize = false
     @AppStorage(GeneratorSettings.includeNumber) private var includeNumber = false

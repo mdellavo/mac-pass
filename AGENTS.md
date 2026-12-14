@@ -91,7 +91,8 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   details blur while the app is inactive. Opening the editor counts as revealing (`whenAuthorized(.reveal)`).
   Generated values are shown in full on purpose: they are new and not stored yet.
 - **Generators use `SystemRandomNumberGenerator` and `random(in:)`** (`PasswordGenerator`,
-  `PassphraseGenerator`). `Wordlist` is written for this project; keep it unique, lowercase, 3 to 9 letters.
+  `PassphraseGenerator`). `Wordlist` is the EFF Large Wordlist (CC BY 3.0 US, credited in the README and the file); keep it
+  complete and unchanged (7,776 words, which the tests check).
 - **Favorites and recents store entry paths only**, in UserDefaults. Never contents.
 - **TOTP codes are shown unmasked** (they expire), but the otpauth secret is never displayed
   except on purpose, as a setup QR code.

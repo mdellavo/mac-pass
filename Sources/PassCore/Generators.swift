@@ -73,7 +73,7 @@ public enum PassphraseGenerator {
         /// Adds one random digit to one random word.
         public var includeNumber: Bool
 
-        public init(words: Int = 7, separator: String = "-", capitalize: Bool = false, includeNumber: Bool = false) {
+        public init(words: Int = 6, separator: String = "-", capitalize: Bool = false, includeNumber: Bool = false) {
             self.words = words
             self.separator = separator
             self.capitalize = capitalize

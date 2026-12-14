@@ -55,22 +55,26 @@ struct SeededGenerator: RandomNumberGenerator {
 @Suite struct PassphraseGeneratorTests {
     @Test func wordlistIsCleanAndLargeEnough() {
         let words = Wordlist.words
-        #expect(words.count >= 1500)
+        // The EFF Large Wordlist, complete and in order.
+        #expect(words.count == 7776)
         #expect(Set(words).count == words.count)
-        #expect(words.allSatisfy { $0.count >= 3 && $0.count <= 9 && $0.allSatisfy { ("a"..."z").contains($0) } })
+        #expect(words.first == "abacus" && words.last == "zoom")
+        #expect(words.allSatisfy { $0.count >= 3 && $0.count <= 9 && $0.allSatisfy { ("a"..."z").contains($0) || $0 == "-" } })
+        #expect(words.filter { $0.contains("-") } == ["drop-down", "felt-tip", "t-shirt", "yo-yo"])
     }
 
     @Test func buildsPassphrases() {
         var rng = SeededGenerator(state: 3)
         let plain = PassphraseGenerator.generate(.init(), using: &rng)
-        let parts = plain.split(separator: "-")
-        #expect(parts.count == 7 && parts.allSatisfy { Wordlist.words.contains(String($0)) })
+        let parts = PassphraseGenerator.generate(.init(separator: " "), using: &rng).split(separator: " ")
+        #expect(parts.count == 6 && parts.allSatisfy { Wordlist.words.contains(String($0)) })
+        #expect(plain.split(separator: "-").count >= 6)
 
         let fancy = PassphraseGenerator.generate(.init(words: 4, separator: " ", capitalize: true, includeNumber: true), using: &rng)
         let words = fancy.split(separator: " ")
         #expect(words.count == 4 && words.allSatisfy { $0.first?.isUppercase == true })
         #expect(fancy.filter { $0.isNumber }.count == 1)
-        #expect(PassphraseGenerator.entropy(.init()) > 70)
+        #expect(abs(PassphraseGenerator.entropy(.init()) - 6 * log2(7776)) < 0.001) // ≈ 77.5 bits
     }
 }
 

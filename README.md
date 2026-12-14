@@ -39,8 +39,8 @@ and your phone app keep working alongside it.
 - **Add and edit entries** (⌘N, ⌘E): the password, plus every other line exactly as written (fields,
   `otpauth://` lines, notes). Saved with `pass insert`, so it's encrypted for the folder's keys and
   committed. Saving refuses to overwrite a change made elsewhere since you opened the entry.
-- **Password and passphrase generator** (⌥⌘G, or Generate… in the editor): random characters or random
-  words from a built-in list, with the strength in bits
+- **Password and passphrase generator** (⌥⌘G, or Generate… in the editor): random characters, or random
+  words from the [EFF Large Wordlist](https://www.eff.org/dice) (6 words ≈ 77 bits), with the strength in bits
 - **Organize the store**: rename, move (or drag and drop) and delete entries and folders, and create
   folders, from the context menu, the File menu or the toolbar
 - **Git sync**: commit, fetch, pull and push from the Git menu or the sync button under the tree, with
@@ -248,3 +248,7 @@ Pass for macOS ships as a Homebrew cask in the `mdellavo/homebrew-tap` repositor
 ## License
 
 Pass for macOS is free software, licensed under the [GNU General Public License v3.0](LICENSE).
+
+The passphrase generator uses [EFF's Long Wordlist](https://www.eff.org/dice) by the Electronic Frontier
+Foundation, licensed under [CC BY 3.0 US](https://creativecommons.org/licenses/by/3.0/us/). The dice numbers
+were removed; the words are unchanged (`Sources/PassCore/Wordlist.swift`).
