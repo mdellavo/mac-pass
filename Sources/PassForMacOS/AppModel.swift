@@ -40,6 +40,8 @@ enum SettingsKey {
     static let hideFromScreenCapture = "hideFromScreenCapture"
     /// Off by default: fetching icons tells sites (and your network) which sites you use.
     static let siteIcons = "siteIcons"
+    /// Sync (pull, then push) once when the app opens.
+    static let syncOnLaunch = "syncOnLaunch"
     /// `BreachCheck` raw value; off by default.
     static let breachCheck = "breachCheck"
     /// Path of the offline Pwned Passwords file.
@@ -220,6 +222,8 @@ final class AppModel {
         didSet { if !showHistory { clearHistoryVersion() } }
     }
     private(set) var gitStatus: GitInfo.Status?
+    /// Why the sync at launch failed, shown under the tree until dismissed or a sync succeeds.
+    var syncProblem: String?
     /// Per-file git states for the tree (paths only, nothing decrypted).
     private(set) var gitTree = GitTreeStatus()
     /// What a store change or git command is doing ("Moving…", "Pushing…"), while it runs.
@@ -370,7 +374,7 @@ final class AppModel {
         watchStore()
         await reloadStore()
         await runDiagnostics()
-        if hasSetupErrors { showDiagnostics = true }
+        if hasSetupErrors { showDiagnostics = true } else { Task { await syncOnLaunch() } }
         #if DEBUG
         if let demo = DemoDirector(model: self) { Task { await demo.run() } }
         #endif
@@ -1401,7 +1405,43 @@ extension AppModel {
     func push() { runGit("Pushing…", failure: "Couldn’t Push") { try await $0.push() } }
 
     /// Pull (fast-forward only), then push, as one step.
-    func sync() { runGit("Syncing…", failure: "Couldn’t Sync") { _ = try await $0.sync() } }
+    func sync() {
+        guard canSync else { return }
+        let sync = GitSync(configuration: configuration)
+        Task {
+            do {
+                try await perform("Syncing…") { _ = try await sync.sync() }
+                syncProblem = nil
+            } catch {
+                report("Couldn’t Sync", error)
+            }
+            await reloadStore()
+        }
+    }
+
+    /// Syncs once at launch when the setting is on. Only git runs: it moves encrypted files, so
+    /// nothing is decrypted and it works while the app is locked. A failure (offline, or both sides
+    /// changed) shows quietly under the tree, not as an alert.
+    func syncOnLaunch() async {
+        guard UserDefaults.standard.bool(forKey: SettingsKey.syncOnLaunch) else { return }
+        await refreshGitState()
+        guard canSyncWithRemote else { return }
+        let sync = GitSync(configuration: configuration)
+        do {
+            try await perform("Syncing…") { _ = try await sync.sync() }
+            syncProblem = nil
+        } catch {
+            syncProblem = error.localizedDescription
+        }
+        await reloadStore()
+    }
+
+    /// Shows the full reason the launch sync failed.
+    func showSyncProblem() {
+        guard let syncProblem else { return }
+        actionErrorTitle = "Couldn’t Sync at Launch"
+        actionError = syncProblem
+    }
 
     /// Sync needs a remote branch, and nothing waiting to be force pushed (the histories differ then).
     var canSyncWithRemote: Bool { canSync && gitStatus?.ahead != nil && pendingForcePush == nil }

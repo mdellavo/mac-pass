@@ -58,7 +58,8 @@ and your phone app keep working alongside it.
   there are uncommitted changes or commits to pull. Only the current branch is rewritten: if another
   branch, tag or stash holds the entry, it says so and stops. Backups and other clones keep their copies.
 - **Git sync**: one Sync step (⌃⌘K, or click the sync button under the tree) pulls, then pushes; it only
-  fast-forwards and stops before pushing if both sides changed. Commit, fetch, pull and push are there too,
+  fast-forwards and stops before pushing if both sides changed. Turn on **Sync when Pass for macOS
+  opens** in Settings to do it at every launch, in the background. Commit, fetch, pull and push are there too,
   in the Git menu and the button's menu, with
   marks in the tree for entries that are new, changed, not pushed or in conflict
 - **Live updates** when other tools change the store (`pass`, Finder, `git pull`, a sync app). Renamed

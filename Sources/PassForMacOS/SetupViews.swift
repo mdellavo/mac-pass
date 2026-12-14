@@ -197,6 +197,7 @@ struct GeneralSettingsView: View {
     @AppStorage(SettingsKey.backend) private var backend = DecryptBackend.pass.rawValue
     @AppStorage(SettingsKey.autoTypeSequence) private var autoTypeSequence = AutoType.defaultSequence
     @AppStorage(SettingsKey.siteIcons) private var siteIcons = false
+    @AppStorage(SettingsKey.syncOnLaunch) private var syncOnLaunch = false
     @State private var autoTypeAllowed = AutoTyper.isAllowed
 
     var body: some View {
@@ -264,6 +265,13 @@ struct GeneralSettingsView: View {
                 Text("Site Icons")
             } footer: {
                 Text("Downloads each site's own icon over https, without cookies, for entries named after a site (like github.com) or with a url: field you have opened. The sites, and your network, can see the request. Icons are cached in ~/Library/Caches, never in the store; turning this off deletes them.")
+            }
+            Section {
+                Toggle("Sync when Pass for macOS opens", isOn: $syncOnLaunch)
+            } header: {
+                Text("Git")
+            } footer: {
+                Text("Pulls, then pushes your commits, in the background. It only fast-forwards: if both sides changed, it stops and says so under the tree. Git only moves encrypted files, so nothing is decrypted.")
             }
             Section("Password Store") {
                 HStack {

@@ -6,6 +6,11 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
 
 ## [Unreleased]
 
+### Added
+- **Sync at launch** (Settings ▸ General ▸ Git, off by default): pulls, then pushes, in the
+  background when the app opens. If it fails (offline, or both sides changed), a line under the
+  tree says so instead of an alert.
+
 ## [0.4.1] - 2026-12-14
 
 ### Fixed

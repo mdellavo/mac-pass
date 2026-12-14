@@ -76,6 +76,8 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   are always confirmed. Tests must not touch the real Trash: pass a `trash` closure to `StoreEditor`.
 - **The app's own renames are queued before `pass mv` runs** (`AppModel.expectRename`) and applied in the
   same update as the rescanned tree; otherwise the sidebar drops the selection.
+  Sync at launch (`syncOnLaunch`, opt-in) runs only git, so it works while locked; its failures go to
+  `syncProblem` (a line under the tree), never an alert at launch.
   `PASS_MACOS_DEMO_SCENARIO=edit-check scripts/capture-screenshots.sh` tests editing and git end to end,
   including what the sidebar actually draws (rows rendered and read with Vision OCR).
 - **`StoreNode` equality compares the whole node, children included.** SwiftUI skips redrawing rows whose

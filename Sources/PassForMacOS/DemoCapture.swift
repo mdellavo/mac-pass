@@ -831,6 +831,26 @@ final class DemoDirector {
         })
         check("sync reported no error", model.actionError == nil)
 
+        // Sync at launch: off by default; when on, pushes quietly, and failures don't raise an alert.
+        _ = await gitOutput(["commit", "--quiet", "--allow-empty", "-m", "Edit check: sync at launch"])
+        await model.syncOnLaunch()
+        await model.refreshGitState()
+        check("sync at launch is off by default", model.gitStatus?.ahead == 1)
+        UserDefaults.standard.set(true, forKey: SettingsKey.syncOnLaunch)
+        await model.syncOnLaunch()
+        check("sync at launch pushes", model.gitStatus?.ahead == 0 && model.syncProblem == nil && model.actionError == nil)
+        let remoteURL = await gitOutput(["remote", "get-url", "origin"])
+        _ = await gitOutput(["remote", "set-url", "origin", store.appendingPathComponent("no-such-remote.git").path])
+        _ = await gitOutput(["commit", "--quiet", "--allow-empty", "-m", "Edit check: sync at launch offline"])
+        await model.syncOnLaunch()
+        check("a failed sync at launch shows quietly, not as an alert", model.syncProblem != nil && model.actionError == nil)
+        await pause(0.5)
+        if let window { save(window, "sync-problem") }
+        _ = await gitOutput(["remote", "set-url", "origin", remoteURL])
+        model.sync()
+        check("a manual sync clears the problem", await waitFor { self.model.storeActivity == nil && self.model.syncProblem == nil })
+        UserDefaults.standard.removeObject(forKey: SettingsKey.syncOnLaunch)
+
         // The app icon is in the bundle.
         check("app icon is bundled", Bundle.main.infoDictionary?["CFBundleIconFile"] as? String == "AppIcon"
               && Bundle.main.url(forResource: "AppIcon", withExtension: "icns") != nil)

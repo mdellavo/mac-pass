@@ -141,6 +141,19 @@ struct SidebarView: View {
                     } else {
                         Text("\(snapshot.entries.count) entries")
                     }
+                    if model.syncProblem != nil {
+                        HStack(spacing: 4) {
+                            Button { model.showSyncProblem() } label: {
+                                Label("Sync at launch failed", systemImage: "exclamationmark.triangle")
+                            }
+                            .buttonStyle(.plain)
+                            .help(model.syncProblem ?? "")
+                            Button { model.syncProblem = nil } label: { Image(systemName: "xmark") }
+                                .buttonStyle(.plain)
+                                .help("Dismiss")
+                        }
+                        .foregroundStyle(.orange)
+                    }
                     if let git = model.gitStatus {
                         HStack(spacing: 4) {
                             GitStatusLine(status: git)
