@@ -180,6 +180,9 @@ struct FieldsView: View {
                         Menu {
                             Button("Show in Large Type") { model.present(entry.password, label: "Password", mode: .largeType) }
                             Button("Show as QR Code") { model.present(entry.password, label: "Password", mode: .qrCode) }
+                            Divider()
+                            Button("Replace with a New Password…") { model.requestReplacePassword() }
+                                .disabled(!model.canReplaceCurrentPassword)
                         } label: {
                             Image(systemName: "ellipsis.circle")
                         }

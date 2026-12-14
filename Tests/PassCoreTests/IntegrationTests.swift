@@ -183,6 +183,22 @@ struct IntegrationTests {
         let log = await GitInfo.git(["log", "--format=%s"], configuration: sandbox.config) ?? ""
         #expect(log.components(separatedBy: "web/example").count - 1 == 2)
         #expect(await GitSync.treeStatus(configuration: sandbox.config)?.isEmpty == true)
+
+        // Duplicating with pass cp: an entry, then a folder; taken names are refused, not overwritten.
+        let entry = StoreNode(kind: .entry, name: "example", path: "web/example", children: nil, entryCount: 1)
+        try await editor.copy(entry, to: "web/example copy")
+        #expect(try await read("web/example copy") == edited.text)
+        #expect(try await read("web/example") == edited.text)
+        await #expect(throws: StoreEditError.alreadyExists("web/example copy")) {
+            try await editor.copy(entry, to: "web/example copy")
+        }
+        let folder = StoreNode(kind: .folder, name: "web", path: "web", children: nil, entryCount: 2)
+        try await editor.copy(folder, to: "web2")
+        #expect(try await read("web2/example copy") == edited.text)
+        #expect(!FileManager.default.fileExists(atPath: sandbox.config.storeURL.appendingPathComponent("web2/web").path))
+        let copies = await GitInfo.git(["log", "--format=%s"], configuration: sandbox.config) ?? ""
+        #expect(copies.contains("Copy web/example to web/example copy"))
+        #expect(await GitSync.treeStatus(configuration: sandbox.config)?.isEmpty == true)
     }
 
     @Test func deletesToTrashWithoutGit() async throws {

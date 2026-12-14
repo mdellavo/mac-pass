@@ -70,7 +70,7 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - **Git reads go through `GitInfo`** (`GIT_OPTIONAL_LOCKS=0`, never writes). The only git writes are in
   `GitSync`: commit, fetch, pull (`--ff-only`, never merges) and push, with no prompts (`GIT_TERMINAL_PROMPT=0`,
   SSH `BatchMode`) and a timeout on network commands.
-- **Store changes go through `pass`** (`StoreEditor`): `pass mv` and `pass rm`, so entries are re-encrypted
+- **Store changes go through `pass`** (`StoreEditor`): `pass mv`, `pass cp` (Duplicate) and `pass rm`, so entries are re-encrypted
   for the destination's `.gpg-id` and committed. Names are checked by `StoreEdit` (no `/`, no leading `.`);
   destinations that exist are refused, never overwritten. Without git, deletes go to the Trash. Deletes
   are always confirmed. Tests must not touch the real Trash: pass a `trash` closure to `StoreEditor`.
@@ -84,7 +84,9 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   entries check the name is free first (without `--force`, pass would read its overwrite answer from the
   same stdin as the secret). The editor keeps everything after the password line verbatim (`EntryDraft`,
   including `\r\n`). Edits compare the file's `FileStamp` before saving and refuse if it changed. After saving,
-  `showSaved` shows the written text without decrypting again.
+  `showSaved` shows the written text without decrypting again. Replace Password (`replaceCurrentPassword`) is
+  the same path: the open entry's text with only line 1 changed, the same `FileStamp` check, then `showSaved`.
+  Templates (`EntryTemplate`) only pre-fill the editor; new entries drop template fields left empty.
 - **The editor draft and generated values are secrets**: they live in `AppModel.editorDraft` and
   `generatedValue`, not view state, and are cleared on close and on lock. The editor's password shows the
   fixed `PassEntry.mask` until focused, its strength estimate only while editing or revealed, and its

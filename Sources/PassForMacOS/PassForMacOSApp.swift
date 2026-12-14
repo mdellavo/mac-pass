@@ -42,6 +42,8 @@ struct PassForMacOSApp: App {
                 Divider()
                 Button("Rename…") { if let node = model.selectedNode { model.editRequest = .rename(node) } }
                     .disabled(!model.canEditStore || model.selectedNode == nil)
+                Button("Duplicate…") { if let node = model.selectedNode { model.editRequest = .duplicate(node) } }
+                    .disabled(!model.canEditStore || model.selectedNode == nil)
                 Button("Move To…") { if let node = model.selectedNode { model.editRequest = .move(node) } }
                     .disabled(!model.canEditStore || model.selectedNode == nil)
                 Button("Delete…") { if let node = model.selectedNode { model.deleteRequest = node } }
@@ -93,6 +95,8 @@ struct PassForMacOSApp: App {
                 Button("Edit Entry…") { model.editCurrentEntry() }
                     .keyboardShortcut("e")
                     .disabled(!model.canEditCurrentEntry)
+                Button("Replace Password…") { model.requestReplacePassword() }
+                    .disabled(!model.canReplaceCurrentPassword)
                 Button("Generate Password…") { model.showGenerator = true }
                     .keyboardShortcut("g", modifiers: [.command, .option])
                 Button("Show History…") { model.showHistory = true }

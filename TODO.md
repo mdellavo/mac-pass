@@ -24,9 +24,9 @@ generator, rename, move, delete, new folders, git commit, fetch, pull and push, 
 
 ### Commands and options
 
-- [ ] **Next: Duplicate an entry** (`pass cp`). Add "Duplicate…" to the context menu, as a template for
+- [x] **Duplicate an entry** (`pass cp`). Add "Duplicate…" to the context menu, as a template for
       similar accounts. It goes through pass, so it re-encrypts for the destination's keys and commits.
-- [ ] **Next: Replace the password, keep the rest** (`pass generate --in-place`). Add a "Generate New
+- [x] **Replace the password, keep the rest** (`pass generate --in-place`). Add a "Generate New
       Password" action on an entry that keeps its fields and notes. The app already does this through
       the editor; this makes it one click. Use the app's own generator and `pass insert`, so the value
       never appears in arguments.
@@ -142,7 +142,7 @@ generator, rename, move, delete, new folders, git commit, fetch, pull and push, 
 
 ### Organizing and entry types
 
-- [ ] **Next: Entry templates** (1Password's categories, such as Login, Credit Card, Secure Note,
+- [x] **Entry templates** (1Password's categories, such as Login, Credit Card, Secure Note,
       Identity, Bank Account, Wi-Fi, SSH Key, API Credential and Software License). "New Entry" offers a
       template that fills in `key:` lines, for example `card number:`, `expiry:` and `cvv:`, with secret
       keys masked. These are still plain pass entries, so other clients read them fine.

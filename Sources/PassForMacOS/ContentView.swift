@@ -72,6 +72,7 @@ struct ContentView: View {
             GeneratorSheet()
         }
         .deleteConfirmation(model)
+        .replacePasswordConfirmation(model)
         .alert(model.actionErrorTitle, isPresented: Binding(
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } })) {
             Button("OK") {}
@@ -221,6 +222,7 @@ struct EntryContextMenu: ViewModifier {
                 }
                 Divider()
                 Button("Rename…") { model.editRequest = .rename(node) }
+                Button("Duplicate…") { model.editRequest = .duplicate(node) }
                 Button("Move To…") { model.editRequest = .move(node) }
                 Button("New Folder…") {
                     model.editRequest = .newFolder(parent: node.kind == .folder ? node.path : node.parentPath)

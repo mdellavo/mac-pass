@@ -129,6 +129,7 @@ public enum EntryParser {
         if PassEntry.expiryKeys.contains(k) { return .expiry }
         let secretHints = ["pass", "pin", "secret", "token", "key", "cvv", "cvc", "answer", "recovery", "seed", "phrase"]
         if secretHints.contains(where: { k.contains($0) }) { return .secret }
+        if ["card number", "account number", "iban", "ssn", "social security number", "tax id"].contains(k) { return .secret }
         return .text
     }
 }

@@ -52,6 +52,20 @@ public enum StoreEdit {
         join(node.parentPath, try validateName(newName))
     }
 
+    /// A free name for a copy of `node` in the same folder: "name copy", then "name copy 2", and so on.
+    public static func duplicateName(for node: StoreNode, in storeRoot: URL, fileManager: FileManager = .default) -> String {
+        let parent = node.parentPath.isEmpty ? storeRoot : storeRoot.appendingPathComponent(node.parentPath, isDirectory: true)
+        let taken = Set(((try? fileManager.contentsOfDirectory(atPath: parent.path)) ?? []).map { name in
+            (name.hasSuffix(".gpg") ? String(name.dropLast(4)) : name).lowercased()
+        })
+        var number = 1
+        while true {
+            let candidate = node.name + " copy" + (number == 1 ? "" : " \(number)")
+            if !taken.contains(candidate.lowercased()) { return candidate }
+            number += 1
+        }
+    }
+
     /// The path a node would have after moving it into `folder` (`""` for the root).
     public static func movedPath(_ node: StoreNode, into folder: String) throws -> String {
         if node.kind == .folder, folder == node.path || folder.hasPrefix(node.path + "/") {
@@ -120,6 +134,15 @@ public struct StoreEditor: Sendable {
         } else {
             try await pass(["mv", StoreEdit.passArgument(node), newPath])
         }
+    }
+
+    /// Copies an entry or folder with `pass cp`, which re-encrypts for the destination's `.gpg-id`
+    /// when it differs and commits. The destination must be free (checked first: `pass cp` would
+    /// otherwise copy into an existing folder, or ask about overwriting).
+    public func copy(_ node: StoreNode, to newPath: String) async throws {
+        try StoreEdit.checkDestination(node, to: newPath, in: configuration.storeURL)
+        guard newPath.lowercased() != node.path.lowercased() else { throw StoreEditError.alreadyExists(newPath) }
+        try await pass(["cp", StoreEdit.passArgument(node), newPath])
     }
 
     /// Writes an entry through `pass insert --multiline`, which encrypts it for the folder's

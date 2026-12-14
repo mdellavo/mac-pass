@@ -86,3 +86,39 @@ import Testing
         #expect(GitSyncError.classify("On branch main\nnothing to commit, working tree clean") == .nothingToCommit)
     }
 }
+
+@Suite struct EntryTemplateTests {
+    @Test func buildsPlainPassEntries() {
+        let card = EntryTemplate.named("card")
+        #expect(card.details == "cardholder: \ncard number: \nexpires: \ncvv: \npin: \n")
+        // Secret keys are masked by the viewer; others aren't.
+        let parsed = EntryParser.parse(text: "\n" + card.details.replacingOccurrences(of: ": \n", with: ": 1\n"))
+        let secrets = Set(parsed.fields.filter(\.isSensitive).map(\.key))
+        #expect(secrets == ["card number", "cvv", "pin"])
+        #expect(Set(EntryTemplate.all.map(\.id)).count == EntryTemplate.all.count)
+        #expect(EntryTemplate.named("nope") == .login)
+        #expect(EntryTemplate.named("note").details == "")
+        let bank = EntryParser.parse(text: "\naccount number: 1\niban: 2\nrouting number: 3\n")
+        #expect(bank.fields.filter(\.isSensitive).map(\.key) == ["account number", "iban"])
+    }
+
+    @Test func dropsOnlyEmptyTemplateFields() {
+        let login = EntryTemplate.login
+        #expect(login.removingEmptyFields(from: "username: alex\nurl: \n") == "username: alex\n")
+        #expect(login.removingEmptyFields(from: "username:\nurl:  \n") == "")
+        #expect(EntryTemplate.removingEmptyFields(from: "username: a\ncard number: \ncvv:\nssid: home\n") == "username: a\nssid: home\n")
+        // Other lines, including empty fields the template didn't add, stay as written.
+        #expect(login.removingEmptyFields(from: "username: \nnote:\n\nSome notes.\nurl: x\n") == "note:\n\nSome notes.\nurl: x\n")
+    }
+
+    @Test func suggestsFreeDuplicateNames() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("dup-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("web/github copy", isDirectory: true), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for name in ["web/github.gpg", "web/github copy 2.gpg"] { try Data().write(to: root.appendingPathComponent(name)) }
+        let node = StoreNode(kind: .entry, name: "github", path: "web/github", children: nil, entryCount: 1)
+        #expect(StoreEdit.duplicateName(for: node, in: root) == "github copy 3")
+        let top = StoreNode(kind: .entry, name: "solo", path: "solo", children: nil, entryCount: 1)
+        #expect(StoreEdit.duplicateName(for: top, in: root) == "solo copy")
+    }
+}

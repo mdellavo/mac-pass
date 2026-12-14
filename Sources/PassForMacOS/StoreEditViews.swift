@@ -8,6 +8,7 @@ struct EditSheet: View {
     var body: some View {
         switch request {
         case .rename(let node): RenameSheet(node: node)
+        case .duplicate(let node): DuplicateSheet(node: node)
         case .move(let node): MoveSheet(node: node)
         case .newFolder(let parent): NewFolderSheet(parent: parent)
         case .commit: CommitSheet()
@@ -89,6 +90,29 @@ struct RenameSheet: View {
             TextField("Name", text: $name)
                 .textFieldStyle(.roundedBorder)
                 .onAppear { name = node.name }
+        }
+    }
+}
+
+struct DuplicateSheet: View {
+    @Environment(AppModel.self) private var model
+    let node: StoreNode
+    @State private var name = ""
+
+    var body: some View {
+        EditSheetFrame(
+            title: node.kind == .folder ? "Duplicate Folder" : "Duplicate Entry",
+            message: (node.kind == .folder
+                ? "Copies “\(node.path)” and everything in it with pass cp, in the same folder."
+                : "Copies “\(node.path)” with pass cp, in the same folder. Change the copy afterwards to make it a new account.")
+                + " pass commits the copy.",
+            action: "Duplicate",
+            canSubmit: !name.trimmingCharacters(in: .whitespaces).isEmpty && name != node.name,
+            submit: { try await model.duplicate(node, as: name) }
+        ) {
+            TextField("Name", text: $name)
+                .textFieldStyle(.roundedBorder)
+                .onAppear { name = model.suggestedDuplicateName(for: node) }
         }
     }
 }
@@ -235,6 +259,23 @@ struct GitActions: View {
 }
 
 extension View {
+    /// The confirmation for `AppModel.replacePasswordRequest`.
+    func replacePasswordConfirmation(_ model: AppModel) -> some View {
+        @Bindable var model = model
+        return confirmationDialog(
+            model.replacePasswordRequest.map { "Replace the password of “\($0.name)”?" } ?? "",
+            isPresented: Binding(get: { model.replacePasswordRequest != nil },
+                                 set: { if !$0 { model.replacePasswordRequest = nil } }),
+            presenting: model.replacePasswordRequest
+        ) { _ in
+            Button("Replace and Copy") { model.replaceCurrentPassword(copyAfterwards: true) }
+            Button("Replace") { model.replaceCurrentPassword(copyAfterwards: false) }
+        } message: { _ in
+            Text("Generates \(GeneratorSettings.summary) with your generator settings and keeps everything else in the entry as it is. "
+                 + (model.isGitRepository ? "The old password stays in the store’s git history." : "The old password can’t be recovered."))
+        }
+    }
+
     /// The delete confirmation for `AppModel.deleteRequest`.
     func deleteConfirmation(_ model: AppModel) -> some View {
         modifier(DeleteConfirmation(model: model))

@@ -224,6 +224,13 @@ final class AppModel {
     /// cleared when the editor closes and when the app locks.
     var editorDraft = EntryDraft()
     @ObservationIgnored private var editorStamp: FileStamp?
+    /// The template a new entry started from (`EntryTemplate.id`).
+    private(set) var editorTemplateID = EntryTemplate.login.id
+    /// The password the editor generated, to tell whether the user changed it. A secret: cleared
+    /// with the draft.
+    @ObservationIgnored private var editorGeneratedPassword = ""
+    /// The entry waiting for "Replace Password" to be confirmed.
+    var replacePasswordRequest: StoreNode?
     /// The standalone generator sheet.
     var showGenerator = false
     /// The generator's current value. Not stored anywhere; cleared on close and lock.
@@ -1185,10 +1192,12 @@ enum EditRequest: Identifiable {
     case rename(StoreNode)
     case move(StoreNode)
     case newFolder(parent: String)
+    case duplicate(StoreNode)
     case commit
 
     var id: String {
         switch self {
+        case .duplicate(let node): "duplicate:" + node.id
         case .rename(let node): "rename:" + node.id
         case .move(let node): "move:" + node.id
         case .newFolder(let parent): "folder:" + parent
@@ -1257,6 +1266,29 @@ extension AppModel {
             throw error
         }
         await reloadStore()
+    }
+
+    func suggestedDuplicateName(for node: StoreNode) -> String {
+        StoreEdit.duplicateName(for: node, in: configuration.storeURL)
+    }
+
+    /// Asks to replace the open entry's password (see `replaceCurrentPassword`).
+    func requestReplacePassword() {
+        guard case .loaded(let node, .text) = detail, canReplaceCurrentPassword else { return }
+        replacePasswordRequest = node
+    }
+
+    /// Copies an entry or folder with `pass cp` under a new name in the same folder, and selects
+    /// the copy.
+    func duplicate(_ node: StoreNode, as name: String) async throws {
+        let path = StoreEdit.join(node.parentPath, try StoreEdit.validateName(name))
+        try await perform("Duplicating “\(node.name)”…") {
+            try await StoreEditor(configuration: self.configuration).copy(node, to: path)
+        }
+        await reloadStore()
+        let id = node.kind == .folder ? path + "/" : path
+        reveal(inTree: id)
+        selection = id
     }
 
     /// Handles items dropped on a folder in the tree (`""` is the top level). Ids that are not
@@ -1404,6 +1436,11 @@ enum GeneratorSettings {
 
     static var isPassphrase: Bool { UserDefaults.standard.string(forKey: mode) == "passphrase" }
 
+    /// "a 20-character password" or "a 6-word passphrase", from the current settings.
+    static var summary: String {
+        isPassphrase ? "a \(passphraseOptions.words)-word passphrase" : "a \(passwordOptions.length)-character password"
+    }
+
     static var passwordOptions: PasswordGenerator.Options {
         let d = UserDefaults.standard
         return .init(length: d.integer(forKey: length), uppercase: d.bool(forKey: uppercase), lowercase: d.bool(forKey: lowercase),
@@ -1428,7 +1465,10 @@ extension AppModel {
     func newEntry(in folder: String) {
         Task {
             guard await unlock() else { return }
-            editorDraft = EntryDraft(password: GeneratorSettings.generate().value)
+            let password = GeneratorSettings.generate().value
+            editorDraft = EntryDraft(password: password, details: EntryTemplate.login.details)
+            editorGeneratedPassword = password
+            editorTemplateID = EntryTemplate.login.id
             editorStamp = nil
             conceal(RevealKey.editorPassword)
             entryEditor = .new(folder: folder)
@@ -1460,6 +1500,8 @@ extension AppModel {
     func closeEditor() {
         entryEditor = nil
         editorDraft = EntryDraft()
+        editorGeneratedPassword = ""
+        editorTemplateID = EntryTemplate.login.id
         editorStamp = nil
         generatedValue = ""
         conceal(RevealKey.editorPassword)
@@ -1483,7 +1525,9 @@ extension AppModel {
         let file = try StorePaths.fileURL(forEntry: path, in: configuration.storeURL)
         if replacing, let editorStamp, editorStamp.compare(with: file).changed { throw EntryEditError.changedOnDisk }
 
-        let text = draft.text
+        var saved = draft
+        if case .new = request { saved.details = EntryTemplate.removingEmptyFields(from: draft.details) }
+        let text = saved.text
         try await perform("Saving “\((path as NSString).lastPathComponent)”…") {
             try await StoreEditor(configuration: self.configuration).insert(path, text: text, replacing: replacing)
         }
@@ -1630,5 +1674,67 @@ extension AppModel {
         requestedIcons = []
         let cache = iconCache
         Task { await cache.clear() }
+    }
+}
+
+// MARK: - Templates and replacing passwords
+
+extension AppModel {
+    /// Switches a new entry to `template`. The details are replaced only while they are still
+    /// another template's untouched text; the password is generated or cleared only while it is
+    /// still the one the editor generated (or empty).
+    func applyTemplate(_ template: EntryTemplate) {
+        guard case .new = entryEditor, template.id != editorTemplateID else { return }
+        let previous = EntryTemplate.named(editorTemplateID)
+        let details = editorDraft.details
+        if details.isEmpty || details == previous.details {
+            editorDraft.details = template.details
+        }
+        let password = editorDraft.password
+        let untouched = password.isEmpty || password == editorGeneratedPassword
+        if untouched {
+            if template.generatesPassword {
+                if password.isEmpty {
+                    let generated = GeneratorSettings.generate().value
+                    editorDraft.password = generated
+                    editorGeneratedPassword = generated
+                }
+            } else {
+                editorDraft.password = ""
+            }
+        }
+        editorTemplateID = template.id
+    }
+
+    var canReplaceCurrentPassword: Bool { canEditCurrentEntry }
+
+    /// Replaces the open entry's password with a new one from the generator settings and keeps
+    /// every other line exactly as it is (like `pass generate --in-place`, but with the app's
+    /// generator and the text on stdin). Refused if the file changed since it was opened.
+    func replaceCurrentPassword(copyAfterwards: Bool) {
+        guard case .loaded(let node, .text(let entry)) = detail, canReplaceCurrentPassword else { return }
+        guard !entryChangedOnDisk else {
+            report("Reload Before Changing the Password", EntryEditError.changedOnDisk)
+            return
+        }
+        let stamp = openEntryStampForEditing
+        Task {
+            var draft = EntryDraft(text: entry.raw)
+            draft.password = GeneratorSettings.generate().value
+            let text = draft.text
+            do {
+                let file = try StorePaths.fileURL(forEntry: node.path, in: configuration.storeURL)
+                if let stamp, stamp.compare(with: file).changed { throw EntryEditError.changedOnDisk }
+                try await perform("Changing the password of “\(node.name)”…") {
+                    try await StoreEditor(configuration: self.configuration).insert(node.path, text: text, replacing: true)
+                }
+                let newStamp = FileStamp.read(file)
+                await reloadStore()
+                showSaved(node.path, content: EntryParser.parse(text: text), stamp: newStamp)
+                if copyAfterwards { copy(draft.password, label: "Password", sensitive: true) }
+            } catch {
+                report("Couldn’t Change the Password", error)
+            }
+        }
     }
 }

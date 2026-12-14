@@ -75,6 +75,13 @@ final class DemoDirector {
         if let sheet = window.attachedSheet { save(sheet, "editor") }
         model.closeEditor()
         await waitUntil { window.attachedSheet == nil }
+        model.newEntry(in: "Finance")
+        await waitUntil { window.attachedSheet != nil }
+        model.applyTemplate(.named("card"))
+        await pause(0.8)
+        if let sheet = window.attachedSheet { save(sheet, "new-entry") }
+        model.closeEditor()
+        await waitUntil { window.attachedSheet == nil }
         UserDefaults.standard.set("passphrase", forKey: GeneratorSettings.mode)
         model.showGenerator = true
         await waitUntil { window.attachedSheet != nil }
@@ -629,6 +636,62 @@ final class DemoDirector {
         model.lock(.manual)
         check("locking closes the editor and clears the draft", model.entryEditor == nil && model.editorDraft == EntryDraft())
         model.demoUnlock()
+
+        // Templates: switching fills in fields, clears or generates the password, and keeps edits.
+        model.newEntry(in: "Finance")
+        _ = await waitFor { self.model.entryEditor != nil }
+        check("new entries start as a Login", model.editorTemplateID == "login" && model.editorDraft.details == EntryTemplate.login.details)
+        model.applyTemplate(.named("card"))
+        check("card template: its fields, no generated password",
+              model.editorDraft.details == EntryTemplate.named("card").details && model.editorDraft.password.isEmpty)
+        model.applyTemplate(.named("wifi"))
+        check("wi-fi template: generates a password again", model.editorDraft.password.count == 20
+              && model.editorDraft.details == EntryTemplate.named("wifi").details)
+        model.applyTemplate(.named("card"))
+        model.editorDraft.details = model.editorDraft.details
+            .replacingOccurrences(of: "cardholder: ", with: "cardholder: Alex Devlin")
+            .replacingOccurrences(of: "card number: ", with: "card number: 4111 1111 1111 1111")
+        model.editorDraft.password = "2468"
+        model.applyTemplate(.named("identity"))
+        check("switching keeps details and a password you typed", model.editorDraft.details.contains("Alex Devlin") && model.editorDraft.password == "2468")
+        await attempt("save a card") { try await self.model.saveEntry(named: "visa", in: "Finance") }
+        check("empty template fields are left out", await decrypted("Finance/visa") == "2468\ncardholder: Alex Devlin\ncard number: 4111 1111 1111 1111\n")
+        check("card number is masked in the viewer", loadedEntry("Finance/visa")?.fields.first { $0.key == "card number" }?.isSensitive == true)
+
+        // Replace the password, keep the rest.
+        await open("Work/aws-console")
+        let before = model.currentEntry?.raw ?? ""
+        model.requestReplacePassword()
+        check("replace password asks first", model.replacePasswordRequest?.path == "Work/aws-console")
+        model.replacePasswordRequest = nil
+        model.replaceCurrentPassword(copyAfterwards: false)
+        check("password replaced", await waitFor { (self.model.currentEntry?.raw ?? before) != before })
+        let after = await decrypted("Work/aws-console")
+        let oldDraft = EntryDraft(text: before), newDraft = EntryDraft(text: after)
+        check("new password is stored, everything else unchanged",
+              newDraft.password != oldDraft.password && newDraft.password.count == 20 && newDraft.details == oldDraft.details)
+        check("pass committed the new password", await lastSubject() == "Add given password for Work/aws-console to store.")
+        await pause(1.5)
+        check("replacing doesn't flag the entry as changed on disk", !model.entryChangedOnDisk)
+
+        // Duplicate with pass cp.
+        guard let github = model.nodeIndex["Work/gitlab"] else { return finish("no Work/gitlab") }
+        check("duplicate suggests a free name", model.suggestedDuplicateName(for: github) == "gitlab copy")
+        await attempt("duplicate an entry") { try await self.model.duplicate(github, as: "gitlab copy") }
+        check("the copy is selected", model.selection == "Work/gitlab copy")
+        check("the copy has the same contents", await decrypted("Work/gitlab copy") == (await decrypted("Work/gitlab")))
+        check("pass committed the copy", await lastSubject() == "Copy Work/gitlab to Work/gitlab copy.")
+        check("tree shows the copy", await treeShows { $0.contains("gitlab copy") || $0.contains("copy") })
+        do {
+            try await model.duplicate(github, as: "aws-console")
+            check("refuses to duplicate onto a taken name", false)
+        } catch {
+            check("refuses to duplicate onto a taken name", (error as? StoreEditError) == .alreadyExists("Work/aws-console"))
+        }
+        if let finance = model.nodeIndex["Finance/"] {
+            await attempt("duplicate a folder") { try await self.model.duplicate(finance, as: "Finance copy") }
+            check("the folder copy has its entries", exists("Finance copy/visa.gpg") && exists("Finance copy/acme-bank.gpg"))
+        }
 
         // Shortcuts that would clash with standard menu items.
         var clashes: [String] = []

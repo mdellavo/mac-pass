@@ -31,6 +31,13 @@ struct EntryEditorSheet: View {
 
             Form {
                 if isNew {
+                    Picker("Template", selection: Binding(
+                        get: { model.editorTemplateID },
+                        set: { model.applyTemplate(EntryTemplate.named($0)) })) {
+                        ForEach(EntryTemplate.all) { template in
+                            Label(template.title, systemImage: template.symbol).tag(template.id)
+                        }
+                    }
                     Picker("Folder", selection: $folder) {
                         Text("Store (top level)").tag("")
                         ForEach(model.allFolders) { Text($0.path).tag($0.path) }
@@ -99,7 +106,7 @@ struct EntryEditorSheet: View {
                             .blur(radius: appActive ? 0 : 8)
                             .frame(height: 150)
                             .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
-                        Text("Saved exactly as written. Use “key: value” lines for fields (username:, url:, tags:, expires:), an otpauth:// line for one-time codes, and anything else for notes.")
+                        Text((isNew ? "Template fields left empty are dropped; the rest is saved" : "Saved") + " exactly as written. Use “key: value” lines for fields (username:, url:, tags:, expires:), an otpauth:// line for one-time codes, and anything else for notes.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
