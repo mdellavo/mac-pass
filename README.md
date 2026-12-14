@@ -52,7 +52,13 @@ and your phone app keep working alongside it.
   else), newest first. Select one to see when it was deleted, decrypt its last version (masked until
   revealed), or Restore it, which re-encrypts it for the folder's current keys and commits. Drop an
   entry on it to delete it.
-- **Git sync**: commit, fetch, pull and push from the Git menu or the sync button under the tree, with
+- **Delete Permanently** (in Recently Deleted): erases an entry from the store's git history, including
+  names it had before a `pass mv`, then force pushes with a lease (only if nobody pushed since). It
+  shows exactly what will change, asks you to type the entry's name and for Touch ID, and refuses while
+  there are uncommitted changes or commits to pull. Backups and other clones keep their copies.
+- **Git sync**: one Sync step (⌃⌘K, or click the sync button under the tree) pulls, then pushes; it only
+  fast-forwards and stops before pushing if both sides changed. Commit, fetch, pull and push are there too,
+  in the Git menu and the button's menu, with
   marks in the tree for entries that are new, changed, not pushed or in conflict
 - **Live updates** when other tools change the store (`pass`, Finder, `git pull`, a sync app). Renamed
   or moved entries and folders keep their selection, favorite and expanded state; an open entry that
@@ -113,7 +119,7 @@ and your phone app keep working alongside it.
 | ![Expired password](docs/images/expired.png) Expiry warning | ![Image preview](docs/images/attachment.png) Binary entry preview |
 | ![Locked](docs/images/locked.png) Locked | ![Folder details](docs/images/folder.png) Folder details |
 | ![Entry editor](docs/images/editor.png) Entry editor | ![Password generator](docs/images/generator.png) Password generator |
-| ![Recently Deleted](docs/images/trash.png) Recently Deleted | |
+| ![Recently Deleted](docs/images/trash.png) Recently Deleted | ![Delete permanently](docs/images/delete-permanently.png) Delete permanently |
 | ![Health report](docs/images/health.png) Health report | ![New entry from a template](docs/images/new-entry.png) New entry from a template |
 
 ## Install

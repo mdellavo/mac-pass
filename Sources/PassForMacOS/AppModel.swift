@@ -184,6 +184,10 @@ final class AppModel {
     private(set) var health: HealthState = .idle
     /// Entries deleted in git history and not in the store today, newest first (names only).
     private(set) var deletedEntries: [DeletedEntry] = []
+    /// The deleted entry whose "Delete Permanently" sheet is open.
+    var scrubRequest: DeletedEntry?
+    /// Rewritten history waiting to be force pushed (remote, branch and commit hashes only).
+    private(set) var pendingForcePush: ForcePush? = AppModel.loadPendingForcePush()
     @ObservationIgnored private var healthTask: Task<Void, Never>?
     /// Entry path → site host from `url:` fields seen in opened entries and the health report.
     /// In memory only; used to pick site icons.
@@ -1372,6 +1376,12 @@ extension AppModel {
     func pull() { runGit("Pulling…", failure: "Couldn’t Pull") { try await $0.pull() } }
     func push() { runGit("Pushing…", failure: "Couldn’t Push") { try await $0.push() } }
 
+    /// Pull (fast-forward only), then push, as one step.
+    func sync() { runGit("Syncing…", failure: "Couldn’t Sync") { _ = try await $0.sync() } }
+
+    /// Sync needs a remote branch, and nothing waiting to be force pushed (the histories differ then).
+    var canSyncWithRemote: Bool { canSync && gitStatus?.ahead != nil && pendingForcePush == nil }
+
     private func runGit(_ activity: String, failure: String, _ body: @escaping @Sendable (GitSync) async throws -> Void) {
         guard canSync else { return }
         let sync = GitSync(configuration: configuration)
@@ -1797,4 +1807,87 @@ extension AppModel {
             selection = path
         }
     }
+}
+
+// MARK: - Permanent deletion
+
+enum ScrubOutcome {
+    case done(ScrubResult)
+    /// History was rewritten here, but the force push failed; it waits in `pendingForcePush`.
+    case notPushed(ScrubResult, Error)
+}
+
+extension AppModel {
+    private static var pendingForcePushKey: String {
+        "pendingForcePush." + (UserDefaults.standard.string(forKey: SettingsKey.storePath) ?? "")
+    }
+
+    fileprivate static func loadPendingForcePush() -> ForcePush? {
+        UserDefaults.standard.data(forKey: pendingForcePushKey).flatMap { try? JSONDecoder().decode(ForcePush.self, from: $0) }
+    }
+
+    private func setPendingForcePush(_ push: ForcePush?) {
+        pendingForcePush = push
+        if let push, let data = try? JSONEncoder().encode(push) {
+            UserDefaults.standard.set(data, forKey: Self.pendingForcePushKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.pendingForcePushKey)
+        }
+    }
+
+    /// Checks the store and says what permanently deleting `entry` would do. Changes nothing.
+    func planScrub(_ entry: DeletedEntry) async throws -> ScrubPlan {
+        try await GitSync(configuration: configuration).planScrub(entry)
+    }
+
+    /// Erases `entry` from the store's git history (`GitSync.scrub`), then force pushes with a
+    /// lease if the remote has it. Asks for Touch ID (or the login password) first when unlocking
+    /// uses it, since this can't be undone.
+    func permanentlyDelete(_ entry: DeletedEntry, plan: ScrubPlan) async throws -> ScrubOutcome {
+        if isLocked || unlockRequiresAuthentication {
+            guard await authenticate(reason: "permanently delete “\(entry.name)” from the store’s history") else {
+                throw CancellationError()
+            }
+        }
+        let sync = GitSync(configuration: configuration)
+        guard storeActivity == nil else { throw StoreEditError.failed("Wait for “\(storeActivity ?? "")” to finish.") }
+        storeActivity = "Erasing “\(entry.name)” from history…"
+        let result: ScrubResult
+        do {
+            result = try await sync.scrub(plan)
+            storeActivity = nil
+        } catch {
+            storeActivity = nil
+            throw error
+        }
+        if selection == entry.id { selection = DeletedEntry.trashID }
+        defer { Task { await reloadStore() } }
+        guard let push = result.forcePush else { return .done(result) }
+        setPendingForcePush(push)
+        do {
+            try await perform("Force pushing to \(push.upstreamName)…") { try await sync.forcePush(push) }
+            setPendingForcePush(nil)
+            return .done(result)
+        } catch {
+            return .notPushed(result, error)
+        }
+    }
+
+    /// Retries the force push after a permanent deletion.
+    func forcePushPending() {
+        guard let push = pendingForcePush, canSync else { return }
+        let sync = GitSync(configuration: configuration)
+        Task {
+            do {
+                try await perform("Force pushing to \(push.upstreamName)…") { try await sync.forcePush(push) }
+                setPendingForcePush(nil)
+            } catch {
+                report("Couldn’t Force Push", error)
+            }
+            await reloadStore()
+        }
+    }
+
+    /// Forgets the pending force push (the remote keeps the old history).
+    func discardPendingForcePush() { setPendingForcePush(nil) }
 }

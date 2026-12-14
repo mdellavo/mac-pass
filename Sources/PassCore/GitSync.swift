@@ -220,9 +220,31 @@ public struct GitSync: Sendable {
         _ = try await run(["push", "--quiet"], network: true)
     }
 
-    private func run(_ arguments: [String], network: Bool, input: Data? = nil) async throws -> Data {
+    /// What `sync` did.
+    public struct SyncResult: Sendable, Equatable {
+        public let pulled: Int
+        public let pushed: Int
+    }
+
+    /// Pull, then push, as one step: fetches, fast-forwards over the remote's new commits (never
+    /// merges: diverged histories stop here, before anything is pushed), then pushes local commits.
+    public func sync() async throws -> SyncResult {
+        guard (try? await text(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"])) != nil else {
+            throw GitSyncError.noUpstream
+        }
+        try await fetch()
+        let behind = Int(try await text(["rev-list", "--count", "HEAD..@{upstream}"])) ?? 0
+        let ahead = Int(try await text(["rev-list", "--count", "@{upstream}..HEAD"])) ?? 0
+        if behind > 0 && ahead > 0 { throw GitSyncError.diverged }
+        if behind > 0 { try await pull() }
+        if ahead > 0 { try await push() }
+        return SyncResult(pulled: behind, pushed: ahead)
+    }
+
+    func run(_ arguments: [String], network: Bool, input: Data? = nil,
+             environment extra: [String: String] = [:]) async throws -> Data {
         guard let git = configuration.tools.git else { throw PassError.toolMissing("git") }
-        var env = configuration.processEnvironment()
+        var env = configuration.processEnvironment().merging(extra) { _, new in new }
         env["GIT_TERMINAL_PROMPT"] = "0"
         env["GIT_EDITOR"] = "true"
         env["GIT_MERGE_AUTOEDIT"] = "no"

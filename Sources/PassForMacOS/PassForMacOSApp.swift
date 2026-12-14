@@ -54,6 +54,10 @@ struct PassForMacOSApp: App {
                     .keyboardShortcut("k")
                     .disabled(!model.canSync || (model.gitStatus?.changes ?? 0) == 0)
                 Divider()
+                Button("Sync (Pull, Then Push)") { model.sync() }
+                    .keyboardShortcut("k", modifiers: [.command, .control])
+                    .disabled(!model.canSyncWithRemote)
+                Divider()
                 Button("Fetch") { model.fetch() }
                     .disabled(!model.canSync)
                 Button("Pull") { model.pull() }
@@ -62,6 +66,11 @@ struct PassForMacOSApp: App {
                 Button("Push") { model.push() }
                     .keyboardShortcut("k", modifiers: [.command, .shift])
                     .disabled(!model.canSync)
+                if let push = model.pendingForcePush {
+                    Divider()
+                    Button("Force Push Rewritten History to \(push.upstreamName)") { model.forcePushPending() }
+                        .disabled(!model.canSync)
+                }
             }
             CommandGroup(after: .toolbar) {
                 Button("Refresh") { Task { await model.refresh() } }

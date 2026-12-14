@@ -73,6 +73,7 @@ struct ContentView: View {
         }
         .deleteConfirmation(model)
         .replacePasswordConfirmation(model)
+        .sheet(item: Binding(get: { model.scrubRequest }, set: { model.scrubRequest = $0 })) { ScrubSheet(entry: $0) }
         .alert(model.actionErrorTitle, isPresented: Binding(
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } })) {
             Button("OK") {}
@@ -143,15 +144,19 @@ struct SidebarView: View {
                     if let git = model.gitStatus {
                         HStack(spacing: 4) {
                             GitStatusLine(status: git)
+                            // Click to sync (pull, then push); the arrow opens the other git actions.
                             Menu {
                                 GitActions()
                             } label: {
                                 Image(systemName: "arrow.triangle.2.circlepath")
+                            } primaryAction: {
+                                if model.canSyncWithRemote { model.sync() }
                             }
                             .menuStyle(.borderlessButton)
-                            .menuIndicator(.hidden)
                             .fixedSize()
-                            .help("Commit, fetch, pull and push")
+                            .help(model.canSyncWithRemote
+                                  ? "Sync: pull, then push. Click the arrow for commit, fetch, pull and push."
+                                  : "Commit, fetch, pull and push")
                         }
                     }
                 }

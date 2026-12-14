@@ -21,6 +21,9 @@ struct TrashRow: View {
                             .contextMenu {
                                 Button("Restore") { model.restore(entry) }
                                     .disabled(!model.canEditStore)
+                                Divider()
+                                Button("Delete Permanently…", role: .destructive) { model.scrubRequest = entry }
+                                    .disabled(!model.canSync)
                             }
                     }
                 } label: {
@@ -118,6 +121,18 @@ struct DeletedEntryView: View {
             Section("Last Version") {
                 lastVersion
             }
+            Section {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Delete permanently")
+                        Text("Erases it from the store’s git history, so it can’t be restored.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Delete Permanently…", role: .destructive) { model.scrubRequest = entry }
+                        .disabled(!model.canSync)
+                }
+            }
         }
         .formStyle(.grouped)
         .navigationTitle(entry.name)
@@ -158,6 +173,116 @@ struct DeletedEntryView: View {
                 Text("Decrypt the entry as it was when it was deleted.").foregroundStyle(.secondary)
                 Spacer()
                 Button("Show Last Version") { model.showLastVersion(of: entry) }
+            }
+        }
+    }
+}
+
+/// Says exactly what permanently deleting will do, and asks for the entry's name before doing it.
+struct ScrubSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let entry: DeletedEntry
+    @State private var plan: ScrubPlan?
+    @State private var problem: String?
+    @State private var confirmation = ""
+    @State private var working = false
+    @State private var notPushed: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("Permanently Delete “\(entry.name)”?", systemImage: "exclamationmark.triangle.fill")
+                .font(.headline)
+                .symbolRenderingMode(.multicolor)
+            if let notPushed {
+                Text("“\(entry.name)” was erased from this Mac’s copy of the history, but the force push didn’t go through.")
+                Label(notPushed, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Use Git ▸ Force Push Rewritten History when you can. Until then the remote still has the entry; don’t pull or merge from it in Terminal, or the old history comes back.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
+            } else if let problem {
+                Label(problem, systemImage: "xmark.octagon").foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.cancelAction) }
+            } else if let plan {
+                details(plan)
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Checking the store’s history…").foregroundStyle(.secondary)
+                }
+                HStack { Spacer(); Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction) }
+            }
+        }
+        .padding(20)
+        .frame(width: 500)
+        .task {
+            do { plan = try await model.planScrub(entry) } catch {
+                problem = [error.localizedDescription, (error as? LocalizedError)?.recoverySuggestion]
+                    .compactMap { $0 }.joined(separator: " ")
+            }
+        }
+    }
+
+    @ViewBuilder private func details(_ plan: ScrubPlan) -> some View {
+        Text("This erases the entry from the store’s git history. It can’t be undone: Recently Deleted won’t be able to restore it.")
+            .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 8) {
+            let names = plan.paths.map { String($0.dropLast(4)) }.joined(separator: ", ")
+            point("clock.arrow.circlepath",
+                  "Removes \(names) from \(plan.commitsToRewrite) commit\(plan.commitsToRewrite == 1 ? "" : "s") on \(plan.branch) and its tags. Commits that only changed this entry are dropped, and later commits get new IDs.")
+            if !plan.skippedInUse.isEmpty {
+                point("checkmark.shield",
+                      "Leaves the history of \(plan.skippedInUse.map { String($0.dropLast(4)) }.joined(separator: ", ")) alone: a current entry uses that name.")
+            }
+            if let push = plan.forcePush {
+                point("arrow.up.circle",
+                      "Then force pushes to \(push.upstreamName), but only if nobody has pushed there since. Other clones of the store keep the old history until they clone again or reset to \(push.upstreamName).")
+            } else if let upstream = plan.upstream {
+                point("arrow.up.circle", "\(upstream) doesn’t have this entry, so nothing is pushed.")
+            } else {
+                point("arrow.up.circle", "The store has no remote, so nothing is pushed.")
+            }
+            point("externaldrive",
+                  "Copies elsewhere aren’t affected: backups such as Time Machine, other clones, and data the git host keeps (GitHub can keep old commits cached).")
+        }
+        .font(.callout)
+        TextField("Type “\(entry.name)” to confirm", text: $confirmation)
+            .textFieldStyle(.roundedBorder)
+        HStack {
+            if working {
+                ProgressView().controlSize(.small)
+                Text(model.storeActivity ?? "").font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Cancel", role: .cancel) { dismiss() }
+                .keyboardShortcut(.cancelAction)
+                .disabled(working)
+            Button("Delete Permanently", role: .destructive) { run(plan) }
+                .disabled(confirmation != entry.name || working || !model.canSync)
+        }
+    }
+
+    private func point(_ symbol: String, _ text: String) -> some View {
+        Label { Text(text).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: symbol) }
+    }
+
+    private func run(_ plan: ScrubPlan) {
+        working = true
+        Task {
+            defer { working = false }
+            do {
+                switch try await model.permanentlyDelete(entry, plan: plan) {
+                case .done: dismiss()
+                case .notPushed(_, let error):
+                    notPushed = [error.localizedDescription, (error as? LocalizedError)?.recoverySuggestion]
+                        .compactMap { $0 }.joined(separator: " ")
+                }
+            } catch is CancellationError {
+            } catch {
+                problem = [error.localizedDescription, (error as? LocalizedError)?.recoverySuggestion]
+                    .compactMap { $0 }.joined(separator: " ")
             }
         }
     }

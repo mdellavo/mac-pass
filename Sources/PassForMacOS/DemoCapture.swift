@@ -218,6 +218,14 @@ final class DemoDirector {
             await waitUntil { if case .loaded = self.model.historyVersion { true } else { false } }
             await pause(0.8)
             save(window, "trash")
+            // The demo keeps an uncommitted change (for the git marks), which would block this.
+            try? await model.commit(message: "Demo changes")
+            model.scrubRequest = deleted
+            await waitUntil { window.attachedSheet != nil }
+            await pause(1.5)
+            if let sheet = window.attachedSheet { save(sheet, "delete-permanently") }
+            model.scrubRequest = nil
+            await waitUntil { window.attachedSheet == nil }
             model.selection = nil
         }
 
@@ -732,6 +740,70 @@ final class DemoDirector {
             check("restored entry leaves the trash", !model.deletedEntries.contains(visa))
             check("pass committed the restore", await lastSubject() == "Add given password for Finance/visa to store.")
         }
+
+        // Delete permanently: refused with uncommitted changes, asks for Touch ID, then erases the
+        // entry from local and remote history.
+        if let forum = model.deletedEntries.first(where: { $0.path == "Shopping/old-forum" }) {
+            let remotePath = await gitOutput(["remote", "get-url", "origin"])
+            if !(await gitOutput(["status", "--porcelain", "--untracked-files=no"])).isEmpty {
+                do {
+                    _ = try await model.planScrub(forum)
+                    check("refuses with uncommitted changes", false)
+                } catch {
+                    check("refuses with uncommitted changes", (error as? ScrubError) == .uncommittedChanges)
+                }
+                _ = await gitOutput(["commit", "--quiet", "-am", "Edit check changes"])
+            }
+            var prompts: [String] = []
+            var grant = false
+            model.demoAuthenticator = { prompts.append($0); return grant }
+            do {
+                let plan = try await model.planScrub(forum)
+                check("plan: just the deleted path", plan.paths == ["Shopping/old-forum.gpg"] && plan.commitsToRewrite >= 2)
+                check("plan: force push to origin", plan.forcePush?.upstreamName.hasPrefix("origin/") == true)
+                do {
+                    _ = try await model.permanentlyDelete(forum, plan: plan)
+                    check("asks for Touch ID first, and stops if cancelled", false)
+                } catch {
+                    check("asks for Touch ID first, and stops if cancelled",
+                          error is CancellationError && prompts.count == 1 && model.deletedEntries.contains(forum))
+                }
+                grant = true
+                let outcome = try await model.permanentlyDelete(forum, plan: plan)
+                if case .done(let result) = outcome {
+                    check("erased and force pushed", result.removedCommits >= 2)
+                } else {
+                    check("erased and force pushed", false)
+                }
+                check("gone from local history", await gitOutput(["log", "--all", "--format=%H", "--", "Shopping/old-forum.gpg"]).isEmpty)
+                check("gone from the remote", await gitOutput(["log", "--all", "--format=%H", "--", "Shopping/old-forum.gpg"],
+                                                              in: URL(fileURLWithPath: remotePath)).isEmpty)
+                check("leaves Recently Deleted", await waitFor { !self.model.deletedEntries.contains(forum) })
+                check("nothing left to force push", model.pendingForcePush == nil)
+                check("other entries keep their history", !(await gitOutput(["log", "--format=%H", "--", "Finance/acme-bank.gpg"])).isEmpty)
+                check("today's entries are untouched", exists("Finance/visa.gpg") && exists("Finance/acme-bank.gpg"))
+            } catch {
+                print("      \(error.localizedDescription)")
+                check("permanent deletion", false)
+            }
+            model.demoAuthenticator = nil
+        } else {
+            check("demo store has old-forum in Recently Deleted", false)
+        }
+
+        // Sync: one step that pulls, then pushes.
+        _ = await gitOutput(["commit", "--quiet", "--allow-empty", "-m", "Edit check: something to push"])
+        await model.refreshGitState()
+        check("sync is available with a remote branch", model.canSyncWithRemote)
+        model.sync()
+        check("sync pushes local commits", await waitFor {
+            self.model.storeActivity == nil && self.model.gitStatus?.ahead == 0 && self.model.gitStatus?.behind == 0
+        })
+        check("sync reported no error", model.actionError == nil)
+
+        // The app icon is in the bundle.
+        check("app icon is bundled", Bundle.main.infoDictionary?["CFBundleIconFile"] as? String == "AppIcon"
+              && Bundle.main.url(forResource: "AppIcon", withExtension: "icns") != nil)
 
         // Shortcuts that would clash with standard menu items.
         var clashes: [String] = []

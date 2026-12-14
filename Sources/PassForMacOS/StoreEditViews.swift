@@ -249,12 +249,20 @@ struct GitActions: View {
         Button("Commit Changes…") { model.editRequest = .commit }
             .disabled(!model.canSync || (model.gitStatus?.changes ?? 0) == 0)
         Divider()
+        Button("Sync (Pull, Then Push)") { model.sync() }
+            .disabled(!model.canSyncWithRemote)
+        Divider()
         Button("Fetch") { model.fetch() }
             .disabled(!model.canSync)
         Button("Pull") { model.pull() }
             .disabled(!model.canSync)
         Button("Push") { model.push() }
             .disabled(!model.canSync)
+        if let push = model.pendingForcePush {
+            Divider()
+            Button("Force Push Rewritten History to \(push.upstreamName)") { model.forcePushPending() }
+                .disabled(!model.canSync)
+        }
     }
 }
 

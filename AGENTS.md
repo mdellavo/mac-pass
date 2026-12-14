@@ -68,7 +68,7 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - **Quick Access copies without displaying** (`AppModel.quickCopy`): it decrypts, copies one value
   through `copy`, and keeps nothing.
 - **Git reads go through `GitInfo`** (`GIT_OPTIONAL_LOCKS=0`, never writes). The only git writes are in
-  `GitSync`: commit, fetch, pull (`--ff-only`, never merges) and push, with no prompts (`GIT_TERMINAL_PROMPT=0`,
+  `GitSync`: commit, fetch, pull (`--ff-only`, never merges), push, and permanent deletion (`HistoryScrub.swift`), with no prompts (`GIT_TERMINAL_PROMPT=0`,
   SSH `BatchMode`) and a timeout on network commands.
 - **Store changes go through `pass`** (`StoreEditor`): `pass mv`, `pass cp` (Duplicate) and `pass rm`, so entries are re-encrypted
   for the destination's `.gpg-id` and committed. Names are checked by `StoreEdit` (no `/`, no leading `.`);
@@ -116,6 +116,13 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   `PASS_MACOS_DEMO_SCENARIO=lock-check` tests this, answering the prompt with `demoAuthenticator`.
 - **Touch ID gates go through `AppModel.whenAuthorized` / `authorize`**. Any new way to show, copy or
   type a secret must use them (`sensitive: true` for copies).
+- **Permanent deletion is the only history rewrite** (`GitSync.planScrub`, `scrub`, `forcePush`). It runs
+  only from `ScrubSheet`, after the plan is shown, the entry's name is typed and `authenticate` succeeds. It
+  refuses with uncommitted changes, commits to pull, a merge or rebase in progress, or a detached HEAD;
+  never touches a path in HEAD (so never a current entry) or a copy's source; passes paths to
+  `filter-branch` as environment variables with `GIT_LITERAL_PATHSPECS`; then deletes `refs/original`,
+  expires reflogs and prunes. The force push is `--force-with-lease` pinned to the remote commit seen
+  before the rewrite; if it fails it waits in `pendingForcePush`. Never force push anything else.
 - **Recently Deleted reads git, writes through pass** (`DeletedEntries`): the list comes from `git log
   --diff-filter=D` (read-only, `GitInfo`), leaving out `pass mv` commits and paths that exist again. Restore
   (`StoreEditor.restore`) pipes the last version from `git show` into gpg and on into `pass insert`, after

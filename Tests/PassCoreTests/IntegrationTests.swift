@@ -214,6 +214,152 @@ struct IntegrationTests {
         #expect(await GitSync.treeStatus(configuration: sandbox.config)?.isEmpty == true)
     }
 
+    @Test func permanentlyDeletesFromHistory() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        let config = sandbox.config
+        func git(_ args: [String], in dir: URL? = nil) async throws -> String {
+            let result = try await ProcessRunner.run(config.tools.git!, arguments: ["-C", (dir ?? config.storeURL).path] + args,
+                                                     environment: config.processEnvironment())
+            return result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        try await sandbox.pass(["git", "init"])
+        for (key, value) in [("user.name", "Tester"), ("user.email", "tester@pass-macos.invalid"), ("commit.gpgsign", "false")] {
+            try await sandbox.pass(["git", "config", key, value])
+        }
+        let remote = sandbox.root.appendingPathComponent("remote.git")
+        _ = try await git(["init", "--quiet", "--bare", remote.path], in: sandbox.root)
+        let editor = StoreEditor(configuration: config)
+        let decryptor = PassCLIDecryptor(configuration: config)
+        func read(_ path: String) async throws -> String { String(decoding: try await decryptor.decrypt(entry: path), as: UTF8.self) }
+        func node(_ path: String) -> StoreNode {
+            StoreNode(kind: .entry, name: (path as NSString).lastPathComponent, path: path, children: nil, entryCount: 1)
+        }
+
+        // keep and source stay. victim is a copy of source, renamed a → b → victim, edited, then deleted;
+        // a new entry takes the name "a" again.
+        try await sandbox.insert("web/keep", "keep-1\n")
+        try await sandbox.insert("web/source", "source-secret\n")
+        try await editor.copy(node("web/source"), to: "web/a")
+        try await editor.move(node("web/a"), to: "web/b")
+        try await editor.move(node("web/b"), to: "web/victim")
+        try await editor.insert("web/victim", text: "victim-secret-2\nuser: v\n", replacing: true)
+        try await sandbox.insert("web/keep", "keep-2\n")
+        try await sandbox.pass(["git", "remote", "add", "origin", remote.path])
+        try await sandbox.pass(["git", "push", "--quiet", "-u", "origin", "HEAD"])
+        try await editor.delete(node("web/victim"))
+        try await sandbox.insert("web/a", "new-a\n")
+        try await sandbox.pass(["git", "push", "--quiet"])
+        let victimBlobs = try await git(["rev-list", "--objects", "--all"]).split(separator: "\n")
+            .filter { $0.hasSuffix(" web/victim.gpg") || $0.hasSuffix(" web/b.gpg") }.map { String($0.prefix(40)) }
+        #expect(victimBlobs.count >= 2)
+        let headTree = try await git(["ls-tree", "-r", "HEAD"])
+
+        let sync = GitSync(configuration: config)
+        let victim = try #require(await DeletedEntries.list(configuration: config).first { $0.path == "web/victim" })
+
+        // Refused while there are uncommitted changes, or while behind the remote.
+        let keepFile = config.storeURL.appendingPathComponent("web/keep.gpg")
+        let keepBytes = try Data(contentsOf: keepFile)
+        try Data("changed".utf8).write(to: keepFile)
+        await #expect(throws: ScrubError.uncommittedChanges) { try await sync.planScrub(victim) }
+        try keepBytes.write(to: keepFile)
+        _ = try await git(["reset", "--quiet", "--hard", "HEAD~1"])
+        await #expect(throws: ScrubError.behindUpstream(1)) { try await sync.planScrub(victim) }
+        _ = try await git(["merge", "--quiet", "--ff-only", "@{upstream}"])
+
+        // The plan: the deleted name and its earlier name b; "a" is in use again, and the copy's
+        // source is never included.
+        let plan = try await sync.planScrub(victim)
+        #expect(Set(plan.paths) == ["web/victim.gpg", "web/b.gpg"])
+        #expect(plan.skippedInUse == ["web/a.gpg"])
+        #expect(plan.commitsToRewrite > 0)
+        let push = try #require(plan.forcePush)
+        #expect(push.upstreamName == "origin/" + plan.branch)
+
+        let result = try await sync.scrub(plan)
+        #expect(result.removedCommits >= 3) // the move to victim, the edit and the delete
+        #expect(try await git(["log", "--branches", "--tags", "--format=%H", "--", "web/victim.gpg", "web/b.gpg"]).isEmpty)
+        #expect(try await git(["ls-tree", "-r", "HEAD"]) == headTree) // today's store is unchanged
+        #expect(try await read("web/keep") == "keep-2\n")
+        #expect(try await read("web/source") == "source-secret\n")
+        #expect(try await read("web/a") == "new-a\n")
+        #expect(await EntryHistory.versions(forEntry: "web/keep", configuration: config).count == 2)
+        #expect(await DeletedEntries.list(configuration: config).contains { $0.path == "web/victim" } == false)
+        #expect(try await git(["for-each-ref", "refs/original/"]).isEmpty)
+
+        // The remote still has it until the force push; afterwards neither side does.
+        #expect(!(try await git(["log", "--format=%H", "@{upstream}", "--", "web/victim.gpg"])).isEmpty)
+        try await sync.forcePush(push)
+        #expect(try await git(["log", "--all", "--format=%H", "--", "web/victim.gpg", "web/b.gpg"]).isEmpty)
+        #expect(try await git(["log", "--all", "--format=%H", "--", "web/victim.gpg"], in: remote).isEmpty)
+        for blob in victimBlobs {
+            let exists = try await ProcessRunner.run(config.tools.git!, arguments: ["-C", config.storeURL.path, "cat-file", "-e", blob],
+                                                     environment: config.processEnvironment())
+            #expect(exists.status != 0, "object \(blob) is still in the local repository")
+        }
+        #expect(try await git(["status", "--porcelain", "--branch"]).contains("[") == false) // in sync with the remote
+
+        // Someone else pushes; a force push pinned to the old remote commit is refused, and their
+        // commit stays.
+        try await sandbox.insert("web/keep", "keep-3\n")
+        try await sandbox.pass(["git", "push", "--quiet"])
+        let theirs = try await git(["rev-parse", "HEAD"])
+        _ = try await git(["reset", "--quiet", "--hard", "HEAD~1"])
+        try await sandbox.insert("web/keep", "keep-4\n")
+        await #expect(throws: ScrubError.leaseRejected) { try await sync.forcePush(push) }
+        let remoteHead = try await git(["rev-parse", plan.branch], in: remote)
+        #expect(remoteHead == theirs)
+    }
+
+    @Test func syncsPullThenPush() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        let config = sandbox.config
+        func git(_ args: [String], in dir: URL) async throws -> String {
+            let result = try await ProcessRunner.run(config.tools.git!, arguments: ["-C", dir.path] + args,
+                                                     environment: config.processEnvironment())
+            return result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        try await sandbox.pass(["git", "init"])
+        for (key, value) in [("user.name", "Tester"), ("user.email", "tester@pass-macos.invalid"), ("commit.gpgsign", "false")] {
+            try await sandbox.pass(["git", "config", key, value])
+        }
+        let remote = sandbox.root.appendingPathComponent("remote.git")
+        let other = sandbox.root.appendingPathComponent("other")
+        _ = try await git(["init", "--quiet", "--bare", remote.path], in: sandbox.root)
+        try await sandbox.insert("one", "1\n")
+        try await sandbox.pass(["git", "remote", "add", "origin", remote.path])
+        try await sandbox.pass(["git", "push", "--quiet", "-u", "origin", "HEAD"])
+        _ = try await git(["clone", "--quiet", remote.path, other.path], in: sandbox.root)
+        func commitElsewhere(_ name: String) async throws {
+            _ = try await git(["pull", "--quiet", "--ff-only"], in: other)
+            try Data(name.utf8).write(to: other.appendingPathComponent(name + ".gpg"))
+            _ = try await git(["add", "."], in: other)
+            _ = try await git(["-c", "user.name=Other", "-c", "user.email=o@pass-macos.invalid", "-c", "commit.gpgsign=false",
+                               "commit", "--quiet", "-m", name], in: other)
+            _ = try await git(["push", "--quiet"], in: other)
+        }
+        let sync = GitSync(configuration: config)
+
+        #expect(try await sync.sync() == .init(pulled: 0, pushed: 0)) // nothing to do
+        try await commitElsewhere("two")
+        #expect(try await sync.sync() == .init(pulled: 1, pushed: 0))
+        #expect(FileManager.default.fileExists(atPath: config.storeURL.appendingPathComponent("two.gpg").path))
+        try await sandbox.insert("three", "3\n")
+        #expect(try await sync.sync() == .init(pulled: 0, pushed: 1))
+        #expect(try await git(["rev-parse", "HEAD"], in: config.storeURL) == (try await git(["rev-parse", "HEAD"], in: remote)))
+
+        // Both sides changed: stops before pushing anything, and never merges.
+        try await commitElsewhere("four")
+        try await sandbox.insert("five", "5\n")
+        let remoteBefore = try await git(["rev-parse", "HEAD"], in: remote)
+        #expect(try await git(["rev-parse", "HEAD"], in: other) == remoteBefore) // the other push went through
+        await #expect(throws: GitSyncError.diverged) { try await sync.sync() }
+        #expect(try await git(["rev-parse", "HEAD"], in: remote) == remoteBefore)
+        #expect(!FileManager.default.fileExists(atPath: config.storeURL.appendingPathComponent("four.gpg").path))
+    }
+
     @Test func deletesToTrashWithoutGit() async throws {
         let sandbox = try await TestSandbox.make()
         defer { sandbox.tearDown() }
