@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import Vision
 import ImageIO
 import PassCore
 import UniformTypeIdentifiers
@@ -252,6 +253,59 @@ final class DemoDirector {
         exit(failures == 0 ? 0 : 1)
     }
 
+    // MARK: Rendered sidebar
+
+    /// The sidebar rows as drawn: each row view is rendered to an image and read with on-device
+    /// OCR (Vision), one string per row (for example "Email 3" for a folder and its count). This
+    /// checks what the user sees, including rows SwiftUI failed to redraw, not just the model.
+    func sidebarRows() -> [String] {
+        guard let content = (window ?? mainWindow)?.contentView,
+              let outline = firstOutline(in: content) else { return [] }
+        outline.layoutSubtreeIfNeeded()
+        return (0..<outline.numberOfRows).compactMap { row in
+            guard let view = outline.rowView(atRow: row, makeIfNecessary: true) else { return nil }
+            view.layoutSubtreeIfNeeded()
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            guard let image = rep.cgImage else { return nil }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = false
+            try? VNImageRequestHandler(cgImage: image).perform([request])
+            let pieces = (request.results ?? [])
+                .sorted { $0.boundingBox.minX < $1.boundingBox.minX }
+                .compactMap { $0.topCandidates(1).first?.string }
+            return pieces.joined(separator: " ")
+        }
+    }
+
+    private func firstOutline(in view: NSView) -> NSOutlineView? {
+        if let outline = view as? NSOutlineView { return outline }
+        for subview in view.subviews { if let found = firstOutline(in: subview) { return found } }
+        return nil
+    }
+
+    /// Names in the drawn store tree (below the "Store" header), in order. OCR also picks up bits
+    /// of icons, so each row is reduced to its last word that is not a number: the name.
+    func treeNames() -> [String] {
+        let rows = sidebarRows()
+        guard let header = rows.firstIndex(of: "Store") else { return [] }
+        // Folder rows end with their entry count ("Email 3"): skip trailing numbers.
+        return rows[(header + 1)...].compactMap { row in
+            row.split(separator: " ").last { !$0.allSatisfy(\.isNumber) }.map(String.init)
+        }
+    }
+
+    /// Waits for the drawn tree to satisfy a condition (SwiftUI redraws asynchronously).
+    private func treeShows(_ condition: @escaping ([String]) -> Bool) async -> Bool {
+        for _ in 0..<40 {
+            if condition(treeNames()) { return true }
+            await pause(0.1)
+        }
+        print("      tree: \(treeNames())")
+        return false
+    }
+
     // MARK: Edit check
 
     /// Renames, moves, drops, creates and deletes through the model (the same calls the menus,
@@ -295,6 +349,7 @@ final class DemoDirector {
         if !model.isFavorite("Work/github") { model.toggleFavorite("Work/github") }
         await open("Work/github")
         if let window { save(window, "edit-tree") }
+        check("tree shows the store", await treeShows { $0.contains("github") && $0.contains("Work") && $0.contains("Email") })
 
         // Rename an entry: selection, favorite and decrypted view follow.
         await attempt("rename an entry") { try await self.model.rename(self.model.selectedNode!, to: "gh") }
@@ -302,6 +357,7 @@ final class DemoDirector {
         check("open entry stays decrypted", { if case .loaded(let node, _) = self.model.detail { node.path == "Work/gh" } else { false } }())
         check("favorite follows the rename", model.isFavorite("Work/gh"))
         check("pass committed the rename", await lastSubject() == "Rename Work/github to Work/gh.")
+        check("tree shows the renamed entry", await treeShows { $0.contains("gh") && !$0.contains("github") })
         do {
             try await model.rename(model.nodeIndex["Work/gh"]!, to: "gitlab")
             check("refuses a name that is taken", false)
@@ -313,17 +369,31 @@ final class DemoDirector {
         check("drop is accepted", model.drop(["Work/gh"], into: "Email"))
         check("dropped entry moved", await waitFor { self.model.nodeIndex["Email/gh"] != nil && self.model.storeActivity == nil })
         check("selection follows the drop", model.selection == "Email/gh")
+        check("tree shows the moved entry in its new folder", await treeShows { names in
+            guard let email = names.firstIndex(of: "Email"), let work = names.firstIndex(of: "Work"),
+                  let gh = names.firstIndex(of: "gh") else { return false }
+            return gh > email && gh <= email + 3 && !names[work...].contains("gh")
+        })
         check("drop ignores text from elsewhere", !model.drop(["not/an/entry"], into: "Email"))
         check("drop onto its own folder is ignored", !model.drop(["Email/gh"], into: "Email"))
 
         // New folder, move a folder into it, rename that folder.
         await attempt("create a folder") { try await self.model.createFolder(named: "Archive", in: "") }
         check("new folder is selected", model.selection == "Archive/")
+        check("tree shows the new folder", await treeShows { $0.contains("Archive") })
         await attempt("move a folder") { try await self.model.move(self.model.nodeIndex["Social/"]!, into: "Archive") }
         check("moved folder's entries exist", exists("Archive/Social/mastodon.gpg") && !exists("Social"))
         check("expanded state follows the move", model.expandedFolders.contains("Archive/Social/"))
+        check("tree shows the folder in its new place", await treeShows { names in
+            guard let archive = names.firstIndex(of: "Archive"), let social = names.firstIndex(of: "Social") else { return false }
+            return social == archive + 1 && names.contains("mastodon") && names.filter { $0 == "Social" }.count == 1
+        })
         await attempt("rename a folder") { try await self.model.rename(self.model.nodeIndex["Archive/"]!, to: "Old") }
         check("renamed folder exists", exists("Old/Social/bluesky.gpg") && !exists("Archive"))
+        check("tree shows the renamed folder", await treeShows { names in
+            guard let old = names.firstIndex(of: "Old") else { return false }
+            return !names.contains("Archive") && names.firstIndex(of: "Social") == old + 1
+        })
         do {
             try await model.move(model.nodeIndex["Old/"]!, into: "Old/Social")
             check("refuses moving a folder into itself", false)
@@ -335,10 +405,12 @@ final class DemoDirector {
         await open("Email/gh")
         await model.delete(model.nodeIndex["Email/gh"]!)
         check("deleted entry is gone", !exists("Email/gh.gpg") && model.nodeIndex["Email/gh"] == nil)
+        check("tree drops the deleted entry", await treeShows { !$0.contains("gh") && $0.contains("fastmail") })
         check("deleting clears the selection and favorite", model.selection == nil && !model.isFavorite("Email/gh"))
         check("pass committed the delete", await lastSubject() == "Remove Email/gh from store.")
         await model.delete(model.nodeIndex["Old/"]!)
         check("deleted folder is gone", !exists("Old"))
+        check("tree drops the deleted folder", await treeShows { !$0.contains("Old") && !$0.contains("Social") })
         check("no errors reported", model.actionError == nil)
 
         // Commit the outside change, push, then pull a change made in another clone.
@@ -361,6 +433,7 @@ final class DemoDirector {
         check("fetch sees the remote change", await waitFor { self.model.storeActivity == nil && self.model.gitStatus?.behind == 1 })
         model.pull()
         check("pull brings it in", await waitFor { self.model.storeActivity == nil && self.model.nodeIndex["Email/fastmail-old"] != nil })
+        check("tree shows the pulled rename", await treeShows { $0.contains("fastmail-old") && !$0.contains("fastmail") })
         check("nothing left to push or pull", await waitFor { self.model.gitStatus?.ahead == 0 && self.model.gitStatus?.behind == 0 })
         check("no errors reported", model.actionError == nil)
 

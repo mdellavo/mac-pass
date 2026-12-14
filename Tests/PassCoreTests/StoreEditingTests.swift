@@ -43,6 +43,19 @@ import Testing
     }
 }
 
+@Suite struct StoreNodeTests {
+    /// SwiftUI skips redrawing rows whose node is equal to the old one, so a folder whose
+    /// children changed must not compare equal (that left the tree stale after moves).
+    @Test func foldersWithDifferentChildrenAreNotEqual() {
+        let entry = StoreNode(kind: .entry, name: "github", path: "web/github", children: nil, entryCount: 1)
+        let before = StoreNode(kind: .folder, name: "web", path: "web", children: [entry], entryCount: 1)
+        let after = StoreNode(kind: .folder, name: "web", path: "web", children: [], entryCount: 0)
+        #expect(before != after)
+        #expect(before.id == after.id && before.hashValue == after.hashValue)
+        #expect(before == StoreNode(kind: .folder, name: "web", path: "web", children: [entry], entryCount: 1))
+    }
+}
+
 @Suite struct GitTreeStatusTests {
     @Test func mapsFilesToEntriesAndFolders() {
         let porcelain = Data(" M web/github.gpg\0?? new/thing.gpg\0R  work/gh.gpg\0web/old.gpg\0UU shared/x.gpg\0 M .gpg-id\0 D gone/y.gpg\0".utf8)

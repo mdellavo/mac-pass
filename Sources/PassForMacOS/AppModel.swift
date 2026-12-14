@@ -451,7 +451,7 @@ final class AppModel {
 
     /// Points the detail at the node with the new path after a rename, keeping its contents.
     private func retargetDetail(to node: StoreNode) {
-        guard let current = openNode, current.path != node.path || current.kind != node.kind else { return }
+        guard let current = openNode, current != node else { return }
         switch detail {
         case .folder: detail = .folder(node)
         case .loaded(_, let content): detail = .loaded(node, content)
@@ -1108,6 +1108,8 @@ extension AppModel {
 
     func move(_ node: StoreNode, into folder: String) async throws {
         try await relocate(node, to: try StoreEdit.movedPath(node, into: folder), activity: "Moving “\(node.name)”…")
+        // Show where it went.
+        if !folder.isEmpty { reveal(inTree: folder + "/"); setExpanded(folder + "/", true) }
     }
 
     private func relocate(_ node: StoreNode, to path: String, activity: String) async throws {

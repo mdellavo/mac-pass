@@ -24,7 +24,13 @@ public struct StoreNode: Identifiable, Hashable, Sendable {
         return String(path[..<slash])
     }
 
-    public static func == (lhs: StoreNode, rhs: StoreNode) -> Bool { lhs.id == rhs.id }
+    /// Compares everything, children included. SwiftUI skips redrawing a row whose node is
+    /// equal to the old one, so comparing ids alone left folders showing stale children and
+    /// counts after a rename or move. Hashing by id is still consistent with this.
+    public static func == (lhs: StoreNode, rhs: StoreNode) -> Bool {
+        lhs.kind == rhs.kind && lhs.path == rhs.path && lhs.name == rhs.name
+            && lhs.entryCount == rhs.entryCount && lhs.children == rhs.children
+    }
     public func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
