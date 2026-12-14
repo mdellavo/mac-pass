@@ -81,7 +81,9 @@ and your phone app keep working alongside it.
 ### Homebrew
 
 ```sh
-brew install mdellavo/tap/pass-macos
+brew tap mdellavo/tap
+brew trust --cask mdellavo/tap/pass-macos   # Homebrew asks you to trust casks from third-party taps
+brew install --cask mdellavo/tap/pass-macos
 ```
 
 The cask installs `gnupg`, `pass` and `pinentry-mac` as dependencies.
