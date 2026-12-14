@@ -6,6 +6,8 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-14
+
 ### Fixed
 Security, from a review of the whole app:
 - A save, or Replace Password, that finished after the app locked showed the entry again (and
@@ -111,7 +113,8 @@ First release, read-only.
 - Entry history from git, and Auto-Type into the app you were using.
 - Setup check for gpg, pass, pinentry-mac, keys and the store.
 
-[Unreleased]: https://github.com/mdellavo/pass-macos/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/mdellavo/pass-macos/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/mdellavo/pass-macos/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/mdellavo/pass-macos/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mdellavo/pass-macos/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mdellavo/pass-macos/compare/v0.1.0...v0.2.0
