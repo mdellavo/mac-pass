@@ -202,7 +202,9 @@ struct FieldsView: View {
                     if hideNotes && !model.isRevealed(RevealKey.notes) {
                         Text("Notes hidden").foregroundStyle(.secondary)
                     } else {
+                        // Fixed width, so aligned text (tables, codes, keys) lines up as written.
                         Text(entry.notes)
+                            .font(.system(.body, design: .monospaced))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
