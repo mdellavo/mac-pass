@@ -32,6 +32,32 @@ struct PassForMacOSApp: App {
                     .keyboardShortcut("u", modifiers: [.command, .option])
                 Divider()
             }
+            CommandGroup(after: .newItem) {
+                Button("New Folder…") { model.editRequest = .newFolder(parent: model.folderForNewItems) }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                    .disabled(!model.canEditStore)
+                Divider()
+                Button("Rename…") { if let node = model.selectedNode { model.editRequest = .rename(node) } }
+                    .disabled(!model.canEditStore || model.selectedNode == nil)
+                Button("Move To…") { if let node = model.selectedNode { model.editRequest = .move(node) } }
+                    .disabled(!model.canEditStore || model.selectedNode == nil)
+                Button("Delete…") { if let node = model.selectedNode { model.deleteRequest = node } }
+                    .disabled(!model.canEditStore || model.selectedNode == nil)
+            }
+            CommandMenu("Git") {
+                Button("Commit Changes…") { model.editRequest = .commit }
+                    .keyboardShortcut("k")
+                    .disabled(!model.canSync || (model.gitStatus?.changes ?? 0) == 0)
+                Divider()
+                Button("Fetch") { model.fetch() }
+                    .disabled(!model.canSync)
+                Button("Pull") { model.pull() }
+                    .keyboardShortcut("k", modifiers: [.command, .option])
+                    .disabled(!model.canSync)
+                Button("Push") { model.push() }
+                    .keyboardShortcut("k", modifiers: [.command, .shift])
+                    .disabled(!model.canSync)
+            }
             CommandGroup(after: .toolbar) {
                 Button("Refresh") { Task { await model.refresh() } }
                     .keyboardShortcut("r")

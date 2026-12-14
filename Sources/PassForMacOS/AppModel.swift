@@ -182,6 +182,14 @@ final class AppModel {
         didSet { if !showHistory { clearHistoryVersion() } }
     }
     private(set) var gitStatus: GitInfo.Status?
+    /// Per-file git states for the tree (paths only, nothing decrypted).
+    private(set) var gitTree = GitTreeStatus()
+    /// What a store change or git command is doing ("Moving…", "Pushing…"), while it runs.
+    private(set) var storeActivity: String?
+    /// The rename, move, new folder or commit sheet to show.
+    var editRequest: EditRequest?
+    /// The entry or folder waiting for delete confirmation.
+    var deleteRequest: StoreNode?
     var presentedSecret: PresentedSecret?
     /// Folder ids expanded in the sidebar tree.
     private(set) var expandedFolders: Set<String> = []
@@ -208,7 +216,7 @@ final class AppModel {
         didSet { UserDefaults.standard.set(showRawContents, forKey: SettingsKey.showRawContents) }
     }
 
-    @ObservationIgnored private var nodeIndex: [String: StoreNode] = [:]
+    @ObservationIgnored private(set) var nodeIndex: [String: StoreNode] = [:]
     @ObservationIgnored private var decryptTask: Task<Void, Never>?
     @ObservationIgnored private var historyTask: Task<Void, Never>?
     /// Set while a rename moves the selection, so the open entry is kept, not decrypted again.
@@ -220,6 +228,10 @@ final class AppModel {
     @ObservationIgnored private var gitRefreshTask: Task<Void, Never>?
     /// Renames not yet applied to finished content-search results (they need the new tree).
     @ObservationIgnored private var pendingResultRenames: [PathRename] = []
+    /// Renames waiting for the next scan. They are applied in the same update that installs the
+    /// new tree: moving the selection before the tree has the new path makes the sidebar drop it.
+    @ObservationIgnored private var pendingRenames: [PathRename] = []
+    @ObservationIgnored private var deferredRenames: [PathRename] = []
     /// After Touch ID succeeds, it is not asked for again until this time (or a lock).
     @ObservationIgnored private var authenticatedUntil: Date?
     @ObservationIgnored private var authenticationInFlight: Task<Bool, Never>?
@@ -307,6 +319,15 @@ final class AppModel {
         let root = configuration.storeURL
         do {
             let snapshot = try await Task.detached(priority: .userInitiated) { try StoreScanner.scan(root) }.value
+            // A scan that started before the rename may not have the new path yet: keep those
+            // renames for the next scan (once), apply the rest now.
+            let newIndex = snapshot.index()
+            let ready = pendingRenames.filter {
+                newIndex[$0.isFolder ? $0.to + "/" : $0.to] != nil || (deferredRenames.contains($0) && storeActivity == nil)
+            }
+            deferredRenames = pendingRenames.filter { !ready.contains($0) }
+            pendingRenames = deferredRenames
+            if !ready.isEmpty { applyRenames(ready) }
             self.snapshot = snapshot
             nodeIndex = snapshot.index()
             storeError = nil
@@ -322,9 +343,10 @@ final class AppModel {
                     detail = .removed(name: name, wasFolder: wasFolder)
                 }
             }
-            gitStatus = await GitInfo.status(configuration: configuration)
+            await refreshGitState()
         } catch {
             gitStatus = nil
+            gitTree = GitTreeStatus()
             snapshot = nil
             nodeIndex = [:]
             var isFolder: ObjCBool = false
@@ -363,7 +385,7 @@ final class AppModel {
     // MARK: Store changes
 
     private func storeDidChange(_ change: StoreChange) {
-        if !change.renames.isEmpty { applyRenames(change.renames) }
+        pendingRenames += change.renames
         if change.rootChanged { watchStore() } // re-arm on the configured path
         if change.entriesChanged || change.rootChanged || change.needsFullRescan {
             scheduleReload()
@@ -391,7 +413,7 @@ final class AppModel {
         gitRefreshTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             guard let self else { return }
-            self.gitStatus = await GitInfo.status(configuration: self.configuration)
+            await self.refreshGitState()
             if let node = self.openNode, node.kind == .entry { await self.loadMetadata(for: node) }
             self.gitRefreshTask = nil
         }
@@ -399,6 +421,14 @@ final class AppModel {
 
     /// Moves everything remembered by path along with a rename: the selection (keeping the open
     /// entry as it is), favorites, recents and expanded folders.
+    /// Queues a rename the app is about to make, for the scan that first sees it.
+    func expectRename(_ rename: PathRename) { pendingRenames.append(rename) }
+
+    func forgetRename(_ rename: PathRename) {
+        pendingRenames.removeAll { $0 == rename }
+        deferredRenames.removeAll { $0 == rename }
+    }
+
     private func applyRenames(_ renames: [PathRename]) {
         func follow(_ id: String) -> String { PathRename.apply(renames, to: id) }
         func unique(_ ids: [String]) -> [String] { var seen = Set<String>(); return ids.filter { seen.insert($0).inserted } }
@@ -1015,3 +1045,171 @@ final class AppModel {
         return (PassConfiguration(storeURL: storeURL, tools: tools), backend)
     }
 }
+
+// MARK: - Editing the store and git
+
+/// A sheet for changing the store.
+enum EditRequest: Identifiable {
+    case rename(StoreNode)
+    case move(StoreNode)
+    case newFolder(parent: String)
+    case commit
+
+    var id: String {
+        switch self {
+        case .rename(let node): "rename:" + node.id
+        case .move(let node): "move:" + node.id
+        case .newFolder(let parent): "folder:" + parent
+        case .commit: "commit"
+        }
+    }
+}
+
+extension AppModel {
+    func refreshGitState() async {
+        gitStatus = await GitInfo.status(configuration: configuration)
+        gitTree = gitStatus == nil ? GitTreeStatus() : await GitSync.treeStatus(configuration: configuration) ?? GitTreeStatus()
+    }
+
+    var isGitRepository: Bool { gitStatus != nil }
+    var canEditStore: Bool { snapshot != nil && storeActivity == nil }
+    var canSync: Bool { isGitRepository && storeActivity == nil }
+
+    /// The selected entry or folder.
+    var selectedNode: StoreNode? { selection.flatMap { nodeIndex[$0] } }
+
+    /// Where New Folder puts things: inside the selected folder, beside the selected entry,
+    /// or at the top level.
+    var folderForNewItems: String {
+        guard let node = selectedNode else { return "" }
+        return node.kind == .folder ? node.path : node.parentPath
+    }
+
+    /// Every folder path in tree order, for the Move sheet.
+    var allFolders: [StoreNode] {
+        var result: [StoreNode] = []
+        func visit(_ nodes: [StoreNode]) {
+            for node in nodes where node.kind == .folder {
+                result.append(node)
+                visit(node.children ?? [])
+            }
+        }
+        visit(nodes)
+        return result
+    }
+
+    var deleteMethod: StoreEditor.DeleteMethod { StoreEditor(configuration: configuration).deleteMethod }
+
+    // MARK: Store changes
+
+    func rename(_ node: StoreNode, to name: String) async throws {
+        try await relocate(node, to: try StoreEdit.renamedPath(node, to: name), activity: "Renaming “\(node.name)”…")
+    }
+
+    func move(_ node: StoreNode, into folder: String) async throws {
+        try await relocate(node, to: try StoreEdit.movedPath(node, into: folder), activity: "Moving “\(node.name)”…")
+    }
+
+    private func relocate(_ node: StoreNode, to path: String, activity: String) async throws {
+        try StoreEdit.checkDestination(node, to: path, in: configuration.storeURL)
+        // Queued before pass runs: the watcher may rescan as soon as the files move, before
+        // pass has finished committing, and that scan must already know where things went.
+        let rename = PathRename(from: node.path, to: path, isFolder: node.kind == .folder)
+        expectRename(rename)
+        do {
+            try await perform(activity) { try await StoreEditor(configuration: self.configuration).move(node, to: path) }
+        } catch {
+            forgetRename(rename)
+            throw error
+        }
+        await reloadStore()
+    }
+
+    /// Handles items dropped on a folder in the tree (`""` is the top level). Ids that are not
+    /// in the store (text dragged in from elsewhere) are ignored.
+    func drop(_ ids: [String], into folder: String) -> Bool {
+        let nodes = ids.compactMap { nodeIndex[$0] }
+            .filter { $0.parentPath != folder && !($0.kind == .folder && $0.path == folder) }
+        guard !nodes.isEmpty, canEditStore else { return false }
+        Task {
+            for node in nodes {
+                do { try await move(node, into: folder) } catch {
+                    report("Couldn’t Move “\(node.name)”", error)
+                    return
+                }
+            }
+            if !folder.isEmpty { setExpanded(folder + "/", true) }
+        }
+        return true
+    }
+
+    /// Creates an empty folder and selects it.
+    func createFolder(named name: String, in parent: String) async throws {
+        let path = try StoreEditor(configuration: configuration).createFolder(named: name, in: parent)
+        if !parent.isEmpty { setExpanded(parent + "/", true) }
+        await reloadStore()
+        selection = path + "/"
+    }
+
+    /// Deletes an entry or a folder with everything in it, after confirmation in the UI.
+    func delete(_ node: StoreNode) async {
+        do {
+            try await perform("Deleting “\(node.name)”…") { try await StoreEditor(configuration: self.configuration).delete(node) }
+        } catch {
+            report("Couldn’t Delete “\(node.name)”", error)
+            return
+        }
+        func isGone(_ id: String) -> Bool {
+            node.kind == .entry ? id == node.path : id.hasPrefix(node.path + "/")
+        }
+        favorites.removeAll(where: isGone)
+        recents.removeAll(where: isGone)
+        expandedFolders = expandedFolders.filter { !isGone($0) }
+        if let selection, isGone(selection) || selection == node.id { self.selection = nil }
+        await reloadStore()
+    }
+
+    // MARK: Git
+
+    func pendingChanges() async throws -> [String] {
+        try await GitSync(configuration: configuration).pendingChanges()
+    }
+
+    func commit(message: String) async throws {
+        try await perform("Committing…") { try await GitSync(configuration: self.configuration).commitAll(message: message) }
+        await refreshGitState()
+    }
+
+    func fetch() { runGit("Fetching…", failure: "Couldn’t Fetch") { try await $0.fetch() } }
+    func pull() { runGit("Pulling…", failure: "Couldn’t Pull") { try await $0.pull() } }
+    func push() { runGit("Pushing…", failure: "Couldn’t Push") { try await $0.push() } }
+
+    private func runGit(_ activity: String, failure: String, _ body: @escaping @Sendable (GitSync) async throws -> Void) {
+        guard canSync else { return }
+        let sync = GitSync(configuration: configuration)
+        Task {
+            do {
+                try await perform(activity) { try await body(sync) }
+            } catch {
+                report(failure, error)
+            }
+            await reloadStore()
+        }
+    }
+
+    // MARK: Helpers
+
+    private func perform(_ activity: String, _ body: @escaping @Sendable () async throws -> Void) async throws {
+        guard storeActivity == nil else { throw StoreEditError.failed("Wait for “\(storeActivity ?? "")” to finish.") }
+        storeActivity = activity
+        defer { storeActivity = nil }
+        try await body()
+    }
+
+    func report(_ title: String, _ error: Error) {
+        actionErrorTitle = title
+        actionError = [error.localizedDescription, (error as? LocalizedError)?.recoverySuggestion]
+            .compactMap { $0 }.joined(separator: "\n\n")
+    }
+}
+

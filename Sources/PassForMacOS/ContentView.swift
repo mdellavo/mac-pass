@@ -29,6 +29,11 @@ struct ContentView: View {
                 }
                 .help("Clear decrypted contents (⌘L)")
                 .disabled(!model.hasDecryptedContent)
+                Button { model.editRequest = .newFolder(parent: model.folderForNewItems) } label: {
+                    Label("New Folder", systemImage: "folder.badge.plus")
+                }
+                .help("New folder (⇧⌘N)")
+                .disabled(!model.canEditStore)
                 Button { Task { await model.refresh() } } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
@@ -45,6 +50,10 @@ struct ContentView: View {
         .sheet(item: $model.presentedSecret) { secret in
             LargeTypeSheet(secret: secret)
         }
+        .sheet(item: $model.editRequest) { request in
+            EditSheet(request: request)
+        }
+        .deleteConfirmation(model)
         .alert(model.actionErrorTitle, isPresented: Binding(
             get: { model.actionError != nil }, set: { if !$0 { model.actionError = nil } })) {
             Button("OK") {}
@@ -87,9 +96,14 @@ struct SidebarView: View {
                             }
                         }
                     }
-                    Section("Store") {
+                    Section {
                         ForEach(model.nodes) { TreeNodeView(node: $0) }
+                    } header: {
+                        StoreSectionHeader()
                     }
+                }
+                .onDeleteCommand {
+                    if model.canEditStore, let node = model.selectedNode { model.deleteRequest = node }
                 }
             }
         }
@@ -97,8 +111,28 @@ struct SidebarView: View {
         .safeAreaInset(edge: .bottom) {
             if let snapshot = model.snapshot {
                 VStack(spacing: 2) {
-                    Text("\(snapshot.entries.count) entries")
-                    if let git = model.gitStatus { GitStatusLine(status: git) }
+                    if let activity = model.storeActivity {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.mini)
+                            Text(activity)
+                        }
+                    } else {
+                        Text("\(snapshot.entries.count) entries")
+                    }
+                    if let git = model.gitStatus {
+                        HStack(spacing: 4) {
+                            GitStatusLine(status: git)
+                            Menu {
+                                GitActions()
+                            } label: {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                            }
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
+                            .fixedSize()
+                            .help("Commit, fetch, pull and push")
+                        }
+                    }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -149,6 +183,17 @@ struct EntryContextMenu: ViewModifier {
             Button("Show in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([model.fileURL(for: node)])
             }
+            Divider()
+            Group {
+                Button("Rename…") { model.editRequest = .rename(node) }
+                Button("Move To…") { model.editRequest = .move(node) }
+                Button("New Folder…") {
+                    model.editRequest = .newFolder(parent: node.kind == .folder ? node.path : node.parentPath)
+                }
+                Divider()
+                Button("Delete…", role: .destructive) { model.deleteRequest = node }
+            }
+            .disabled(!model.canEditStore)
         }
     }
 }
@@ -168,17 +213,59 @@ struct TreeNodeView: View {
             } label: {
                 NodeRow(node: node, showsFolder: false)
                     .entryContextMenu(node)
+                    .draggable(node.id)
+                    .dropTarget(folder: node.path)
             }
             .tag(node.id)
         } else {
             NodeRow(node: node, showsFolder: false)
                 .entryContextMenu(node)
+                .draggable(node.id)
                 .tag(node.id)
         }
     }
 }
 
+/// "Store" above the tree; dropping on it moves items to the top level.
+struct StoreSectionHeader: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Text("Store")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .dropTarget(folder: "")
+            .help("Drop here to move to the top level")
+            .contextMenu {
+                Button("New Folder…") { model.editRequest = .newFolder(parent: "") }
+                    .disabled(!model.canEditStore)
+            }
+    }
+}
+
+extension View {
+    /// Accepts tree items dropped on a folder (`""` is the top level), with a highlight.
+    func dropTarget(folder: String) -> some View {
+        modifier(FolderDropTarget(folder: folder))
+    }
+}
+
+private struct FolderDropTarget: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let folder: String
+    @State private var targeted = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(RoundedRectangle(cornerRadius: 4).fill(targeted ? Color.accentColor.opacity(0.25) : .clear))
+            .dropDestination(for: String.self) { ids, _ in
+                model.drop(ids, into: folder)
+            } isTargeted: { targeted = $0 }
+    }
+}
+
 struct NodeRow: View {
+    @Environment(AppModel.self) private var model
     let node: StoreNode
     let showsFolder: Bool
 
@@ -196,6 +283,13 @@ struct NodeRow: View {
             Image(systemName: node.kind == .folder ? "folder" : "key")
         }
         .badge(node.kind == .folder ? node.entryCount : 0)
+        .overlay(alignment: .trailing) {
+            if let state = model.gitTree[node.id] {
+                GitStateMark(state: state)
+                    // Folders show a count badge at the trailing edge.
+                    .padding(.trailing, node.kind == .folder ? 28 : 0)
+            }
+        }
     }
 }
 

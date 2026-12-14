@@ -196,7 +196,7 @@
   <section id="features">
     <div class="wrap">
       <h2>Everything you need to read your store</h2>
-      <p class="section-lede">Read-only by design: browse, search, view, copy and type, with no risk of changing your store. Editing comes in version 2.</p>
+      <p class="section-lede">Browse, search, view, copy and type, organize your store and sync it with git. Every change goes through pass, the same as on the command line.</p>
       <div class="grid">
         <div class="card">
           <div class="icon" aria-hidden="true">⌕</div>
@@ -235,8 +235,13 @@
         </div>
         <div class="card">
           <div class="icon" aria-hidden="true">⑂</div>
-          <h3>Git-aware, read-only</h3>
-          <p>See each entry's last commit and the store's branch and sync status. Pass for macOS never fetches, pulls, pushes or commits.</p>
+          <h3>Git sync</h3>
+          <p>Commit, pull and push from the Git menu. The tree marks entries that are new, changed or not yet pushed, and pulls only fast-forward.</p>
+        </div>
+        <div class="card">
+          <div class="icon" aria-hidden="true">⇄</div>
+          <h3>Organize</h3>
+          <p>Rename, move, drag and drop, and delete entries and folders. pass re-encrypts for the new folder's keys and commits every change.</p>
         </div>
         <div class="card">
           <div class="icon" aria-hidden="true">⌨</div>
@@ -381,7 +386,7 @@ gpgconf --kill gpg-agent</pre>
             <li class="done">Menu bar and Quick Access</li>
             <li class="done">One-time codes, Large Type, QR code</li>
             <li class="done">Favorites, recents, git details</li>
-            <li>First release on Homebrew</li>
+            <li class="done">First release on Homebrew</li>
             <li>Developer ID signing</li>
           </ul>
         </div>
@@ -399,9 +404,10 @@ gpgconf --kill gpg-agent</pre>
         <div class="card">
           <h3>Version 2 · editing</h3>
           <ul>
-            <li>Add, edit, move and delete entries</li>
+            <li class="done">Rename, move and delete; drag and drop</li>
+            <li class="done">Git commit, pull and push</li>
+            <li>Add and edit entries</li>
             <li>Password and passphrase generator</li>
-            <li>Git pull and push</li>
             <li>Health report and breach check</li>
             <li>ssh-agent and import</li>
           </ul>

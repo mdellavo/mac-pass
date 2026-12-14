@@ -52,6 +52,116 @@ struct IntegrationTests {
         #expect(changes.passwordChanged && changes.added == ["URL"] && changes.changed.isEmpty)
     }
 
+    @Test func editsTheStoreAndSyncsWithGit() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        try await sandbox.pass(["git", "init"])
+        try await sandbox.pass(["git", "config", "user.name", "Tester"])
+        try await sandbox.pass(["git", "config", "user.email", "tester@pass-macos.invalid"])
+        try await sandbox.pass(["git", "config", "commit.gpgsign", "false"])
+        try await sandbox.insert("web/github", "one\n")
+        try await sandbox.insert("web/gitlab", "two\n")
+        try await sandbox.insert("work/vpn", "three\n")
+
+        let config = sandbox.config
+        let editor = StoreEditor(configuration: config)
+        func node(_ id: String) throws -> StoreNode { try #require(try StoreScanner.scan(config.storeURL).index()[id]) }
+        func subjects() async -> [String] {
+            (await GitInfo.git(["log", "--format=%s"], configuration: config) ?? "").split(separator: "\n").map(String.init)
+        }
+        #expect(editor.deleteMethod == .gitCommit)
+
+        // Rename and move entries, rename and move folders.
+        try await editor.move(node("web/github"), to: "web/gh")
+        try await editor.move(node("web/gh"), to: "work/gh")
+        try await editor.move(node("web/"), to: "sites")
+        try await editor.move(node("sites/"), to: "archive/sites")
+        try await editor.move(node("work/gh"), to: "work/GH") // case only
+        let index = try StoreScanner.scan(config.storeURL).index()
+        #expect(index["work/GH"] != nil && index["archive/sites/gitlab"] != nil && index["web/"] == nil)
+        await #expect(throws: StoreEditError.alreadyExists("work/vpn")) { try await editor.move(node("work/GH"), to: "work/vpn") }
+        #expect(await subjects().contains("Rename web/github to web/gh."))
+
+        // The moved entry still decrypts.
+        let moved = try await PassCLIDecryptor(configuration: config).decrypt(entry: "work/GH")
+        #expect(String(decoding: moved, as: UTF8.self) == "one\n")
+
+        // New folder, delete an entry and a folder.
+        #expect(try editor.createFolder(named: "Empty", in: "work") == "work/Empty")
+        #expect(throws: StoreEditError.alreadyExists("work/Empty")) { try editor.createFolder(named: "Empty", in: "work") }
+        try await editor.delete(node("work/vpn"))
+        try await editor.delete(node("archive/"))
+        let after = try StoreScanner.scan(config.storeURL).index()
+        #expect(after["work/vpn"] == nil && after["archive/"] == nil && after["work/Empty/"] != nil)
+        #expect(await subjects().first == "Remove archive/ from store.")
+
+        // A change made outside pass shows in the tree, then gets committed.
+        try Data("x".utf8).write(to: config.storeURL.appendingPathComponent("work/note.gpg"))
+        var tree = try #require(await GitSync.treeStatus(configuration: config))
+        #expect(tree["work/note"] == .added && tree["work/"] == .added)
+        let sync = GitSync(configuration: config)
+        #expect(try await sync.pendingChanges() == ["?? work/note.gpg"])
+        try await sync.commitAll(message: "Add a note")
+        #expect(await subjects().first == "Add a note")
+        await #expect(throws: GitSyncError.nothingToCommit) { try await sync.commitAll(message: "again") }
+        await #expect(throws: GitSyncError.noUpstream) { try await sync.pull() }
+
+        // Push to a bare remote, change it from a second clone, then pull.
+        let remote = sandbox.root.appendingPathComponent("remote.git").path
+        let git = try #require(config.tools.git)
+        func run(_ args: [String]) async throws {
+            let result = try await ProcessRunner.run(git, arguments: args, environment: config.processEnvironment())
+            if result.status != 0 { Issue.record("git \(args): \(result.stderrText)") }
+        }
+        try await run(["init", "--quiet", "--bare", remote])
+        try await sandbox.pass(["git", "remote", "add", "origin", remote])
+        try await sandbox.pass(["git", "push", "--quiet", "-u", "origin", "HEAD"])
+        try Data("y".utf8).write(to: config.storeURL.appendingPathComponent("work/other.gpg"))
+        try await sync.commitAll(message: "Add other")
+        tree = try #require(await GitSync.treeStatus(configuration: config))
+        #expect(tree["work/other"] == .unpushed)
+        try await sync.push()
+        #expect(await GitSync.treeStatus(configuration: config)?["work/other"] == nil)
+
+        let clone = sandbox.root.appendingPathComponent("clone").path
+        try await run(["clone", "--quiet", remote, clone])
+        try await run(["-C", clone, "-c", "user.name=T", "-c", "user.email=t@pass-macos.invalid", "rm", "--quiet", "work/other.gpg"])
+        try await run(["-C", clone, "-c", "user.name=T", "-c", "user.email=t@pass-macos.invalid", "commit", "--quiet", "-m", "Remote change"])
+        try await run(["-C", clone, "push", "--quiet"])
+        try await sync.pull()
+        #expect(await subjects().first == "Remote change")
+        #expect(!FileManager.default.fileExists(atPath: config.storeURL.appendingPathComponent("work/other.gpg").path))
+
+        // Diverged: pull refuses instead of merging.
+        try await run(["-C", clone, "pull", "--quiet"])
+        try Data("z".utf8).write(to: URL(fileURLWithPath: clone).appendingPathComponent("work/z.gpg"))
+        try await run(["-C", clone, "add", "."])
+        try await run(["-C", clone, "-c", "user.name=T", "-c", "user.email=t@pass-macos.invalid", "commit", "--quiet", "-m", "Remote two"])
+        try await run(["-C", clone, "push", "--quiet"])
+        try Data("w".utf8).write(to: config.storeURL.appendingPathComponent("work/w.gpg"))
+        try await sync.commitAll(message: "Local two")
+        await #expect(throws: GitSyncError.pushRejected) { try await sync.push() }
+        await #expect(throws: GitSyncError.diverged) { try await sync.pull() }
+        #expect(await subjects().first == "Local two")
+    }
+
+    @Test func deletesToTrashWithoutGit() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        // A stand-in Trash inside the sandbox: the real one is never touched.
+        let bin = sandbox.root.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let editor = StoreEditor(configuration: sandbox.config) {
+            try FileManager.default.moveItem(at: $0, to: bin.appendingPathComponent($0.lastPathComponent))
+        }
+        #expect(editor.deleteMethod == .trash)
+        _ = try editor.createFolder(named: "Scratch", in: "")
+        let scratch = try #require(try StoreScanner.scan(sandbox.config.storeURL).index()["Scratch/"])
+        try await editor.delete(scratch)
+        #expect(!FileManager.default.fileExists(atPath: sandbox.config.storeURL.appendingPathComponent("Scratch").path))
+        #expect(FileManager.default.fileExists(atPath: bin.appendingPathComponent("Scratch").path))
+    }
+
     @Test func missingEntry() async throws {
         let sandbox = try await TestSandbox.make()
         defer { sandbox.tearDown() }

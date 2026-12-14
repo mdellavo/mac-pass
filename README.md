@@ -15,8 +15,9 @@ and your phone app keep working alongside it.
 
 ![Pass for macOS main window](docs/images/main.png)
 
-> **Status:** early development. Versions 1 and 1.x are read-only: browse, search, view, copy
-> and type. Editing comes in version 2. Screenshots use a demo store with made-up data.
+> **Status:** early development. You can browse, search, view, copy and type entries, organize the
+> store (rename, move, delete, new folders) and sync it with git. Editing entry contents comes later
+> in version 2. Screenshots use a demo store with made-up data.
 
 ## Features
 
@@ -35,6 +36,10 @@ and your phone app keep working alongside it.
 - **Previews for binary entries**: images and PDFs stored with `pass insert -m < file`, shown from
   memory behind a reveal button
 - **Entry details**: path, modified date, last git commit and who the entry is encrypted for
+- **Organize the store**: rename, move (or drag and drop) and delete entries and folders, and create
+  folders, from the context menu, the File menu or the toolbar
+- **Git sync**: commit, fetch, pull and push from the Git menu or the sync button under the tree, with
+  marks in the tree for entries that are new, changed, not pushed or in conflict
 - **Live updates** when other tools change the store (`pass`, Finder, `git pull`, a sync app). Renamed
   or moved entries and folders keep their selection, favorite and expanded state; an open entry that
   changes on disk offers to reload; Refresh (⌘R) rescans everything
@@ -66,7 +71,9 @@ and your phone app keep working alongside it.
   can optionally make `gpg-agent` forget cached passphrases.
 - **No secrets on disk or in arguments**: decrypted text stays in memory, passes through pipes rather
   than command-line arguments, and favorites and recents store entry names only
-- **Read-only git**: Pass for macOS never fetches, pulls, pushes or commits
+- **Changes go through pass**: renames, moves and deletes run `pass mv` and `pass rm`, so entries are
+  re-encrypted for their new folder's keys and every change is committed. Without git, deletes go to
+  the Trash. Pulls only fast-forward, so the store is never left mid-merge.
 
 ### More screenshots
 
@@ -159,6 +166,10 @@ the password and are never searched.
 | Add to or remove from favorites | ⌘D |
 | Lock | ⌘L |
 | Refresh (rescan store, git details, changed entry) | ⌘R |
+| New folder | ⇧⌘N |
+| Delete the selected entry or folder | Delete (in the tree) |
+| Commit changes | ⌘K |
+| Pull, push | ⌥⌘K, ⇧⌘K |
 | In Quick Access: copy password, username or code, Auto-Type, or open the entry | ↩, ⌥↩, ⌃↩, ⇧↩, ⌘↩ |
 
 ## Roadmap
@@ -170,7 +181,7 @@ the password and are never searched.
 - [x] M3: fuzzy search, opt-in search inside entries, live reload when the store changes
 - [x] M4: menu bar panel, Quick Access hotkey, Dock and login options
 - [x] M5: one-time codes, Large Type and QR code, favorites and recents, git details, release pipeline
-- [ ] First release on Homebrew (unsigned, from the personal tap)
+- [x] First release on Homebrew (unsigned, from the personal tap)
 - [ ] Developer ID signing and notarization
 
 **Version 1.x (still read-only)**
@@ -182,8 +193,9 @@ the password and are never searched.
 - [x] Touch ID before revealing
 
 **Version 2 (editing)**
-- [ ] Add, edit, move and delete entries, with a password and passphrase generator
-- [ ] Git pull and push
+- [x] Rename, move (with drag and drop) and delete entries and folders; new folders
+- [x] Git commit, fetch, pull and push, with git status in the tree
+- [ ] Add and edit entries, with a password and passphrase generator
 - [ ] Health report: weak, reused and old passwords, plus an opt-in check against Have I Been Pwned
 - [ ] Add SSH keys to `ssh-agent`; import from other password managers
 

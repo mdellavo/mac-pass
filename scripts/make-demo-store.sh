@@ -29,6 +29,10 @@ FPR="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}
 pass init "$FPR" >/dev/null
 pass git init >/dev/null
 git -C "$PASSWORD_STORE_DIR" branch -m main
+# Repository-local identity, so commits made by the app don't depend on your global git config.
+git -C "$PASSWORD_STORE_DIR" config user.name "Demo User"
+git -C "$PASSWORD_STORE_DIR" config user.email "demo@example.com"
+git -C "$PASSWORD_STORE_DIR" config commit.gpgsign false
 
 add() { # add <path> <content>
   printf '%s\n' "$2" | pass insert --multiline --force "$1" >/dev/null
@@ -161,6 +165,20 @@ open(sys.argv[1], "wb").write(png)
 PY
 pass insert --multiline --force "Documents/backup-codes-qr" < "$DIR/backup-qr.png" >/dev/null
 rm "$DIR/backup-qr.png"
+
+# A local "remote" with everything pushed, then one commit not pushed and one change not
+# committed, so the tree shows its git marks.
+unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
+git init --quiet --bare "$DIR/remote.git"
+git -C "$PASSWORD_STORE_DIR" remote add origin "$DIR/remote.git"
+git -C "$PASSWORD_STORE_DIR" push --quiet -u origin main
+add "Social/mastodon" "Pl@net-Tusk-2041
+username: alex@example.social
+url: https://example.social"
+printf '%s\n' "Wq9!fjord-Lantern-77
+username: alex
+url: https://vpn.example.com" | gpg --batch --quiet --yes --encrypt --recipient "$FPR" \
+  --output "$PASSWORD_STORE_DIR/Work/vpn.gpg"
 
 echo "Demo store ready:"
 echo "  GNUPGHOME=$GNUPGHOME"

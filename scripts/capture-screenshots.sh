@@ -6,7 +6,8 @@
 #
 # With PASS_MACOS_DEMO_SCENARIO=watch-check it instead checks how the app follows changes made
 # to the store on disk (renames, edits, deletions), prints PASS/FAIL lines and exits non-zero on
-# a failure. No images are written.
+# a failure. No images are written. PASS_MACOS_DEMO_SCENARIO=edit-check does the same for
+# renaming, moving, deleting, new folders, commit, push and pull, and saves edit-tree.png.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="$(mkdir -p "${1:-docs/images}" && cd "${1:-docs/images}" && pwd)"
@@ -29,5 +30,5 @@ STATUS=0
 GNUPGHOME="$WORK/gnupg" PASSWORD_STORE_DIR="$WORK/store" PASS_MACOS_DEMO_OUTPUT="$OUT" \
   "$APP/Contents/MacOS/PassForMacOS" || STATUS=$?
 defaults delete io.github.mdellavo.pass-macos.demo 2>/dev/null || true
-[[ "${PASS_MACOS_DEMO_SCENARIO:-}" == "watch-check" ]] || ls -lh "$OUT"
+[[ -n "${PASS_MACOS_DEMO_SCENARIO:-}" ]] || ls -lh "$OUT"
 exit $STATUS

@@ -26,6 +26,9 @@ final class DemoDirector {
         if ProcessInfo.processInfo.environment["PASS_MACOS_DEMO_SCENARIO"] == "watch-check" {
             return await watchCheck()
         }
+        if ProcessInfo.processInfo.environment["PASS_MACOS_DEMO_SCENARIO"] == "edit-check" {
+            return await editCheck()
+        }
         try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         await waitUntil { self.model.snapshot != nil && self.mainWindow != nil }
         guard let window = mainWindow else { return finish("no main window") }
@@ -246,6 +249,122 @@ final class DemoDirector {
         check("refresh recovers the store", model.storeError == nil && model.snapshot != nil)
 
         print("watch check: \(failures == 0 ? "all passed" : "\(failures) failed")")
+        exit(failures == 0 ? 0 : 1)
+    }
+
+    // MARK: Edit check
+
+    /// Renames, moves, drops, creates and deletes through the model (the same calls the menus,
+    /// sheets and drop handler make), commits, pushes and pulls against the demo store's local
+    /// remote, and checks the files, git log and tree marks. Saves edit-tree.png for review.
+    private func editCheck() async {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool) {
+            print("\(ok ? "PASS" : "FAIL")  \(name)")
+            if !ok { failures += 1 }
+        }
+        func waitFor(_ condition: @escaping @MainActor () -> Bool) async -> Bool {
+            await waitUntil(timeout: 10, condition)
+            return condition()
+        }
+        func attempt(_ name: String, _ body: () async throws -> Void) async {
+            do { try await body(); check(name, true) } catch { print("      \(error.localizedDescription)"); check(name, false) }
+        }
+        let store = model.configuration.storeURL
+        let git = model.configuration.tools.git!
+        func gitOutput(_ args: [String], in dir: URL? = nil) async -> String {
+            let result = try? await ProcessRunner.run(git, arguments: ["-C", (dir ?? store).path] + args,
+                                                      environment: model.configuration.processEnvironment())
+            return result?.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        }
+        func lastSubject() async -> String { await gitOutput(["log", "-1", "--format=%s"]) }
+        func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: store.appendingPathComponent(path).path) }
+
+        try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        await waitUntil { self.model.snapshot != nil && self.mainWindow != nil && self.model.gitStatus != nil }
+        if let window = mainWindow {
+            window.setContentSize(NSSize(width: 1080, height: 720))
+            self.window = window
+            bringForward()
+        }
+        await waitUntil { !self.model.gitTree.isEmpty }
+        check("tree marks an unpushed entry", model.gitTree["Social/mastodon"] == .unpushed)
+        check("tree marks a changed entry", model.gitTree["Work/vpn"] == .modified)
+        check("folders show what is inside", model.gitTree["Work/"] == .modified && model.gitTree["Social/"] == .unpushed)
+        for folder in ["Work/", "Social/", "Email/"] { model.setExpanded(folder, true) }
+        if !model.isFavorite("Work/github") { model.toggleFavorite("Work/github") }
+        await open("Work/github")
+        if let window { save(window, "edit-tree") }
+
+        // Rename an entry: selection, favorite and decrypted view follow.
+        await attempt("rename an entry") { try await self.model.rename(self.model.selectedNode!, to: "gh") }
+        check("selection follows the rename", model.selection == "Work/gh")
+        check("open entry stays decrypted", { if case .loaded(let node, _) = self.model.detail { node.path == "Work/gh" } else { false } }())
+        check("favorite follows the rename", model.isFavorite("Work/gh"))
+        check("pass committed the rename", await lastSubject() == "Rename Work/github to Work/gh.")
+        do {
+            try await model.rename(model.nodeIndex["Work/gh"]!, to: "gitlab")
+            check("refuses a name that is taken", false)
+        } catch {
+            check("refuses a name that is taken", (error as? StoreEditError) == .alreadyExists("Work/gitlab"))
+        }
+
+        // Drag and drop an entry onto another folder.
+        check("drop is accepted", model.drop(["Work/gh"], into: "Email"))
+        check("dropped entry moved", await waitFor { self.model.nodeIndex["Email/gh"] != nil && self.model.storeActivity == nil })
+        check("selection follows the drop", model.selection == "Email/gh")
+        check("drop ignores text from elsewhere", !model.drop(["not/an/entry"], into: "Email"))
+        check("drop onto its own folder is ignored", !model.drop(["Email/gh"], into: "Email"))
+
+        // New folder, move a folder into it, rename that folder.
+        await attempt("create a folder") { try await self.model.createFolder(named: "Archive", in: "") }
+        check("new folder is selected", model.selection == "Archive/")
+        await attempt("move a folder") { try await self.model.move(self.model.nodeIndex["Social/"]!, into: "Archive") }
+        check("moved folder's entries exist", exists("Archive/Social/mastodon.gpg") && !exists("Social"))
+        check("expanded state follows the move", model.expandedFolders.contains("Archive/Social/"))
+        await attempt("rename a folder") { try await self.model.rename(self.model.nodeIndex["Archive/"]!, to: "Old") }
+        check("renamed folder exists", exists("Old/Social/bluesky.gpg") && !exists("Archive"))
+        do {
+            try await model.move(model.nodeIndex["Old/"]!, into: "Old/Social")
+            check("refuses moving a folder into itself", false)
+        } catch {
+            check("refuses moving a folder into itself", (error as? StoreEditError) == .intoItself("Old"))
+        }
+
+        // Delete an entry (the open one) and a folder.
+        await open("Email/gh")
+        await model.delete(model.nodeIndex["Email/gh"]!)
+        check("deleted entry is gone", !exists("Email/gh.gpg") && model.nodeIndex["Email/gh"] == nil)
+        check("deleting clears the selection and favorite", model.selection == nil && !model.isFavorite("Email/gh"))
+        check("pass committed the delete", await lastSubject() == "Remove Email/gh from store.")
+        await model.delete(model.nodeIndex["Old/"]!)
+        check("deleted folder is gone", !exists("Old"))
+        check("no errors reported", model.actionError == nil)
+
+        // Commit the outside change, push, then pull a change made in another clone.
+        let pending = (try? await model.pendingChanges()) ?? []
+        check("commit sheet lists the change", pending.contains { $0.hasSuffix("Work/vpn.gpg") })
+        await attempt("commit") { try await self.model.commit(message: "Rotate VPN password") }
+        check("commit is in the log", await lastSubject() == "Rotate VPN password")
+        check("committed entry is marked unpushed", await waitFor { self.model.gitTree["Work/vpn"] == .unpushed })
+        model.push()
+        check("push clears the marks", await waitFor { self.model.storeActivity == nil && self.model.gitTree.isEmpty && self.model.gitStatus?.ahead == 0 })
+
+        let remote = store.deletingLastPathComponent().appendingPathComponent("remote.git")
+        let clone = store.deletingLastPathComponent().appendingPathComponent("clone")
+        _ = try? await ProcessRunner.run(git, arguments: ["clone", "--quiet", remote.path, clone.path],
+                                         environment: model.configuration.processEnvironment())
+        _ = await gitOutput(["-c", "user.name=Other", "-c", "user.email=other@example.com", "mv", "Email/fastmail.gpg", "Email/fastmail-old.gpg"], in: clone)
+        _ = await gitOutput(["-c", "user.name=Other", "-c", "user.email=other@example.com", "commit", "--quiet", "-m", "Rename on another Mac"], in: clone)
+        _ = await gitOutput(["push", "--quiet"], in: clone)
+        model.fetch()
+        check("fetch sees the remote change", await waitFor { self.model.storeActivity == nil && self.model.gitStatus?.behind == 1 })
+        model.pull()
+        check("pull brings it in", await waitFor { self.model.storeActivity == nil && self.model.nodeIndex["Email/fastmail-old"] != nil })
+        check("nothing left to push or pull", await waitFor { self.model.gitStatus?.ahead == 0 && self.model.gitStatus?.behind == 0 })
+        check("no errors reported", model.actionError == nil)
+
+        print("edit check: \(failures == 0 ? "all passed" : "\(failures) failed")")
         exit(failures == 0 ? 0 : 1)
     }
 

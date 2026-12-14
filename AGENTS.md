@@ -10,7 +10,8 @@ passphrases itself. Passphrase prompts come from `gpg-agent` via `pinentry-mac`.
 
 - Distribution: Homebrew cask, Developer ID signed and notarized. **Not** the Mac App Store,
   so the app is not sandboxed (it must reach `~/.gnupg` and `gpg-agent`).
-- Version 1 is **read-only**: browse, search, show, copy. No writes to the store.
+- The app reads entries and organizes the store: rename, move, delete, new folders, and git commit,
+  fetch, pull and push. It does not yet create or edit entry contents (v2).
 
 ## Build and test
 
@@ -66,7 +67,16 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   Its results hold decrypted snippets, so they are cleared on lock and on every query change.
 - **Quick Access copies without displaying** (`AppModel.quickCopy`): it decrypts, copies one value
   through `copy`, and keeps nothing.
-- **Git access is read-only** (`GitInfo`): `GIT_OPTIONAL_LOCKS=0`, never fetch, pull, push or write.
+- **Git reads go through `GitInfo`** (`GIT_OPTIONAL_LOCKS=0`, never writes). The only git writes are in
+  `GitSync`: commit, fetch, pull (`--ff-only`, never merges) and push, with no prompts (`GIT_TERMINAL_PROMPT=0`,
+  SSH `BatchMode`) and a timeout on network commands.
+- **Store changes go through `pass`** (`StoreEditor`): `pass mv` and `pass rm`, so entries are re-encrypted
+  for the destination's `.gpg-id` and committed. Names are checked by `StoreEdit` (no `/`, no leading `.`);
+  destinations that exist are refused, never overwritten. Without git, deletes go to the Trash. Deletes
+  are always confirmed. Tests must not touch the real Trash: pass a `trash` closure to `StoreEditor`.
+- **The app's own renames are queued before `pass mv` runs** (`AppModel.expectRename`) and applied in the
+  same update as the rescanned tree; otherwise the sidebar drops the selection.
+  `PASS_MACOS_DEMO_SCENARIO=edit-check scripts/capture-screenshots.sh` tests editing and git end to end.
 - **Favorites and recents store entry paths only**, in UserDefaults. Never contents.
 - **TOTP codes are shown unmasked** (they expire), but the otpauth secret is never displayed
   except on purpose, as a setup QR code.
@@ -110,4 +120,5 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   from CI). Don't reuse the old name "MacPass": it belongs to an unrelated KeePass app in homebrew/cask.
 - v1.x: done. Auto-Type (`AutoType`, `AutoTyper`), entry history (`EntryHistory`), field search syntax
   (`SearchQuery`), tags and expiry (`TagsAndExpiry.swift`), binary previews (`BinaryContent`), Touch ID.
-- v2: editing, password generator, git sync, health report, ssh-agent, import.
+- v2: done so far: rename, move (drag and drop), delete, new folders, git commit/fetch/pull/push, git
+  marks in the tree. Still to do: add and edit entries, password generator, health report, ssh-agent, import.
