@@ -116,7 +116,7 @@ struct QuickAccessView: View {
                     .help("Open the Pass for macOS window (⌘O)")
                 Menu {
                     Button("Lock") { model.lock(.manual) }
-                        .disabled(!model.hasDecryptedContent)
+                        .disabled(!model.canLock)
                     Button("Refresh") { Task { await model.refresh() } }
                     SettingsLink { Text("Settings…") }
                     Divider()

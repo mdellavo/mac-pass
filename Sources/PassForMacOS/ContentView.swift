@@ -24,11 +24,18 @@ struct ContentView: View {
                     .foregroundStyle(.orange)
                     .help("Some setup checks failed")
                 }
-                Button { model.lock(.manual) } label: {
-                    Label("Lock", systemImage: "lock")
+                if model.isLocked {
+                    Button { Task { await model.unlock() } } label: {
+                        Label("Unlock", systemImage: "lock.open")
+                    }
+                    .help("Unlock with \(SecuritySettingsView.biometryName) (⌘L)")
+                } else {
+                    Button { model.lock(.manual) } label: {
+                        Label("Lock", systemImage: "lock")
+                    }
+                    .help("Lock and clear decrypted contents (⌘L)")
+                    .disabled(!model.canLock)
                 }
-                .help("Clear decrypted contents (⌘L)")
-                .disabled(!model.hasDecryptedContent)
                 Button { model.editRequest = .newFolder(parent: model.folderForNewItems) } label: {
                     Label("New Folder", systemImage: "folder.badge.plus")
                 }

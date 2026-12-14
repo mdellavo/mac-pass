@@ -24,6 +24,11 @@ final class DemoDirector {
     }
 
     func run() async {
+        if ProcessInfo.processInfo.environment["PASS_MACOS_DEMO_SCENARIO"] == "lock-check" {
+            return await lockCheck()
+        }
+        // The other runs don't exercise Touch ID: start unlocked.
+        model.demoUnlock()
         if ProcessInfo.processInfo.environment["PASS_MACOS_DEMO_SCENARIO"] == "watch-check" {
             return await watchCheck()
         }
@@ -136,6 +141,7 @@ final class DemoDirector {
         model.lock(.manual)
         await pause(0.5)
         save(window, "locked")
+        model.demoUnlock()
         model.selection = nil
 
         // Quick Access panel.
@@ -304,6 +310,104 @@ final class DemoDirector {
         }
         print("      tree: \(treeNames())")
         return false
+    }
+
+    // MARK: Lock check
+
+    /// Checks that nothing decrypts while locked, on every path, and that unlocking needs
+    /// Touch ID: the prompt is answered by `demoAuthenticator` (granted or cancelled). Never
+    /// copies for real; it only reads the clipboard's change count.
+    private func lockCheck() async {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool) {
+            print("\(ok ? "PASS" : "FAIL")  \(name)")
+            if !ok { failures += 1 }
+        }
+        func waitFor(_ condition: @escaping @MainActor () -> Bool) async -> Bool {
+            await waitUntil(timeout: 10, condition)
+            return condition()
+        }
+        var grant = false
+        var prompts: [String] = []
+        model.demoAuthenticator = { reason in prompts.append(reason); return grant }
+        func isLocked(_ reason: LockReason) -> Bool {
+            if case .locked(_, let shown) = self.model.detail { return shown == reason }
+            return false
+        }
+        func isLoaded(_ path: String) -> Bool {
+            if case .loaded(let node, _) = self.model.detail { return node.path == path }
+            return false
+        }
+
+        await waitUntil { self.model.snapshot != nil && self.mainWindow != nil }
+        window = mainWindow
+        window?.setContentSize(NSSize(width: 1080, height: 720))
+        bringForward()
+        check("starts locked", model.isLocked && model.lockReason == .launch)
+
+        // Selecting an entry shows the lock, and decrypts nothing.
+        model.reveal(inTree: "Work/github")
+        model.selection = "Work/github"
+        await pause(1)
+        check("selecting an entry while locked doesn't decrypt", isLocked(.launch) && !model.hasDecryptedContent)
+        if let window { save(window, "lock-check") }
+
+        // Cancelled Touch ID keeps it locked; granted unlocks and decrypts.
+        check("cancelled Touch ID stays locked", await model.unlock() == false && model.isLocked && isLocked(.launch))
+        check("prompted once", prompts.count == 1)
+        grant = true
+        check("Touch ID unlocks", await model.unlock() && !model.isLocked)
+        check("unlocking decrypts the selected entry", await waitFor { isLoaded("Work/github") })
+        check("no prompt when already unlocked", await model.unlock() && prompts.count == 2)
+
+        // Lock: everything locks again, and the grace period is gone.
+        check("Lock is available while unlocked", model.canLock)
+        model.lock(.manual)
+        check("lock locks", model.isLocked && isLocked(.manual) && !model.hasDecryptedContent)
+        model.selection = "Email/fastmail"
+        await pause(0.8)
+        check("other entries stay locked", isLocked(.manual))
+
+        // Quick Access and right-click copy: cancelled Touch ID copies nothing.
+        grant = false
+        let pasteboard = NSPasteboard.general.changeCount
+        var copyCancelled = false
+        do { _ = try await model.quickCopy(model.nodeIndex["Work/github"]!, .username) } catch is CancellationError { copyCancelled = true } catch {}
+        check("Quick Access copy asks to unlock", prompts.count == 3)
+        check("cancelled unlock copies nothing", copyCancelled && NSPasteboard.general.changeCount == pasteboard && model.isLocked)
+
+        // Search inside entries: asks first, runs once unlocked.
+        model.searchText = "user:alex"
+        await pause(0.3)
+        model.startContentSearch()
+        await pause(0.8)
+        check("search inside entries waits for unlock", model.contentSearch == .idle && prompts.count == 4)
+        grant = true
+        model.startContentSearch()
+        check("search runs after unlocking", await waitFor {
+            if case .finished = self.model.contentSearch { return true } else { return false }
+        } && !model.isLocked)
+        model.searchText = ""
+
+        // Settings: weakening needs Touch ID while locked, not while unlocked.
+        model.lock(.idle)
+        grant = false
+        check("weakening settings while locked needs Touch ID", await model.allowWeakeningSecurity() == false && prompts.count == 6)
+        grant = true
+        check("…and is allowed after it", await model.allowWeakeningSecurity() && !model.isLocked)
+        let before = prompts.count
+        check("weakening while unlocked doesn't prompt", await model.allowWeakeningSecurity() && prompts.count == before)
+
+        // With the setting off, Lock only clears contents, as before.
+        UserDefaults.standard.set(false, forKey: SettingsKey.unlockWithTouchID)
+        model.lock(.manual)
+        check("setting off: lock doesn't need Touch ID", !model.isLocked)
+        model.selection = "Work/github"
+        check("setting off: entries decrypt", await waitFor { isLoaded("Work/github") } && prompts.count == before)
+        UserDefaults.standard.removeObject(forKey: SettingsKey.unlockWithTouchID)
+
+        print("lock check: \(failures == 0 ? "all passed" : "\(failures) failed")")
+        exit(failures == 0 ? 0 : 1)
     }
 
     // MARK: Edit check

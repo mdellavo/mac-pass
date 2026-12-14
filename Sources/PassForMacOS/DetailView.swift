@@ -51,10 +51,15 @@ struct DetailView: View {
                 Label("Locked", systemImage: "lock.fill")
             } description: {
                 Text(reason.message)
-                Text("Decrypted contents were cleared.")
+                if reason != .launch { Text("Decrypted contents were cleared.") }
             } actions: {
-                Button("Decrypt Again") { model.retry() }
-                    .keyboardShortcut(.defaultAction)
+                if model.isLocked {
+                    Button("Unlock with \(SecuritySettingsView.biometryName)") { Task { await model.unlock() } }
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Decrypt Again") { model.retry() }
+                        .keyboardShortcut(.defaultAction)
+                }
             }
             .navigationTitle(node.name)
         case .loaded(let node, let content):

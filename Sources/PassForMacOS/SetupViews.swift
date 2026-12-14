@@ -89,6 +89,7 @@ struct SecuritySettingsView: View {
     @AppStorage(SettingsKey.rememberRecents) private var rememberRecents = true
     @AppStorage(SettingsKey.skipContentSearchConfirmation) private var skipContentSearchConfirmation = false
     @AppStorage(SettingsKey.requireAuthentication) private var requireAuthentication = AuthenticationRequirement.off.rawValue
+    @AppStorage(SettingsKey.unlockWithTouchID) private var unlockWithTouchID = true
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -105,13 +106,16 @@ struct SecuritySettingsView: View {
                 Text("Copies are marked so clipboard managers skip them, and they stay off Universal Clipboard. Pass for macOS only clears the clipboard if it still holds what Pass for macOS copied.")
             }
             Section {
-                Picker("Ask for \(Self.biometryName)", selection: $requireAuthentication) {
+                Toggle("Unlock with \(Self.biometryName)", isOn: guarded($unlockWithTouchID, weakerIf: { !$0 }))
+                Picker("Also ask for \(Self.biometryName)", selection: guarded($requireAuthentication, weakerIf: {
+                    Self.strength($0) < Self.strength(requireAuthentication)
+                })) {
                     ForEach(AuthenticationRequirement.allCases) { Text($0.title).tag($0.rawValue) }
                 }
             } header: {
                 Text(Self.biometryName)
             } footer: {
-                Text("Covers revealing, Large Type, QR codes, history and previews, and optionally copying. After you authenticate, Pass for macOS doesn’t ask again for 5 minutes or until it locks. Your GnuPG passphrase is still asked for separately.")
+                Text("When unlocking needs \(Self.biometryName), Pass for macOS starts locked and locks again on ⌘L, screen lock, sleep and inactivity, and decrypts nothing until you unlock. “Also ask” covers revealing, Large Type, QR codes, history and previews, and optionally copying. After you authenticate, it doesn’t ask again for 5 minutes or until it locks. Your GnuPG passphrase is still asked for separately. While locked, turning these down needs \(Self.biometryName) too.")
             }
             Section("Revealing") {
                 Picker("Hide revealed secrets after", selection: $revealHideSeconds) {
@@ -150,6 +154,25 @@ struct SecuritySettingsView: View {
 }
 
 extension SecuritySettingsView {
+    /// A binding that applies weaker values only after `allowWeakeningSecurity` (Touch ID when
+    /// locked), so Settings is not a way around the lock.
+    func guarded<Value: Sendable>(_ binding: Binding<Value>, weakerIf isWeaker: @escaping (Value) -> Bool) -> Binding<Value> {
+        Binding(get: { binding.wrappedValue }, set: { newValue in
+            guard isWeaker(newValue) else { binding.wrappedValue = newValue; return }
+            Task { @MainActor in
+                if await model.allowWeakeningSecurity() { binding.wrappedValue = newValue }
+            }
+        })
+    }
+
+    static func strength(_ raw: String) -> Int {
+        switch AuthenticationRequirement(rawValue: raw) ?? .off {
+        case .off: 0
+        case .reveal: 1
+        case .revealAndCopy: 2
+        }
+    }
+
     /// "Touch ID" on Macs that have it, otherwise the login password.
     static var biometryName: String {
         let context = LAContext()

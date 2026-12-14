@@ -66,9 +66,11 @@ and your phone app keep working alongside it.
   after 30 seconds, when you switch apps, or when you switch entries
 - **Clipboard protection**: copies are marked so clipboard managers (Maccy, Raycast, Alfred) skip them,
   stay off Universal Clipboard, and are cleared after 45 seconds only if the clipboard still holds them
-- **Touch ID** (optional) before showing secrets, and optionally before copying or typing them
-- **Locking** (⌘L) clears decrypted contents. It also happens on screen lock, sleep and inactivity, and
-  can optionally make `gpg-agent` forget cached passphrases.
+- **Unlock with Touch ID**: the app starts locked and locks again on ⌘L, screen lock, sleep and
+  inactivity. Nothing decrypts (window, Quick Access, Auto-Type or search) until you unlock with Touch ID
+  or your login password, even while gpg-agent still has your passphrase cached.
+- **Touch ID** (optional) also before showing secrets, and before copying or typing them
+- **Locking** clears decrypted contents, and can optionally make `gpg-agent` forget cached passphrases
 - **No secrets on disk or in arguments**: decrypted text stays in memory, passes through pipes rather
   than command-line arguments, and favorites and recents store entry names only
 - **Changes go through pass**: renames, moves and deletes run `pass mv` and `pass rm`, so entries are
@@ -164,7 +166,7 @@ the password and are never searched.
 | Show password in Large Type | ⌥⌘L |
 | Show raw contents | ⌥⌘U |
 | Add to or remove from favorites | ⌘D |
-| Lock | ⌘L |
+| Lock, or unlock with Touch ID | ⌘L |
 | Refresh (rescan store, git details, changed entry) | ⌘R |
 | New folder | ⇧⌘N |
 | Delete the selected entry or folder | Delete (in the tree) |

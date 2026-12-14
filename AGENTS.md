@@ -94,6 +94,11 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   stdin. The old version lives in `AppModel.historyVersion` and is cleared on lock and selection change.
 - **Binary entries are previewed from memory** (`BinaryContent`, `BinaryEntryView`) behind a reveal key.
   Never write them to a temporary file, Quick Look included.
+- **Nothing decrypts while `AppModel.isLocked`.** With `unlockWithTouchID` on (the default) the app starts
+  locked and `lock` locks it; only `unlock` (Touch ID or the login password) clears it. Every new path that
+  decrypts must call `await unlock()` first, as `quickCopy`, `quickAutoType` and `startContentSearch` do.
+  Weakening a Touch ID setting while locked goes through `allowWeakeningSecurity`.
+  `PASS_MACOS_DEMO_SCENARIO=lock-check` tests this, answering the prompt with `demoAuthenticator`.
 - **Touch ID gates go through `AppModel.whenAuthorized` / `authorize`**. Any new way to show, copy or
   type a secret must use them (`sensitive: true` for copies).
 - **Auto-Type checks its target before every keystroke** (`AutoTyper`) and never types into pinentry,

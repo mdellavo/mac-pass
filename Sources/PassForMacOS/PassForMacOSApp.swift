@@ -98,9 +98,14 @@ struct PassForMacOSApp: App {
                 Button("Clear Clipboard") { model.clearClipboard() }
                     .disabled(model.clipboardNotice == nil)
                 Divider()
-                Button("Lock") { model.lock(.manual) }
-                    .keyboardShortcut("l")
-                    .disabled(!model.hasDecryptedContent)
+                if model.isLocked {
+                    Button("Unlock…") { Task { await model.unlock() } }
+                        .keyboardShortcut("l")
+                } else {
+                    Button("Lock") { model.lock(.manual) }
+                        .keyboardShortcut("l")
+                        .disabled(!model.canLock)
+                }
             }
         }
 

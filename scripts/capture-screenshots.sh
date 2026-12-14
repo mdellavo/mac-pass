@@ -8,6 +8,8 @@
 # to the store on disk (renames, edits, deletions), prints PASS/FAIL lines and exits non-zero on
 # a failure. No images are written. PASS_MACOS_DEMO_SCENARIO=edit-check does the same for
 # renaming, moving, deleting, new folders, commit, push and pull, and saves edit-tree.png.
+# PASS_MACOS_DEMO_SCENARIO=lock-check checks unlocking with Touch ID (answered by the script) and
+# that nothing decrypts while locked, and saves lock-check.png.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="$(mkdir -p "${1:-docs/images}" && cd "${1:-docs/images}" && pwd)"

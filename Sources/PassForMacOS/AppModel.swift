@@ -34,6 +34,8 @@ enum SettingsKey {
     static let skipContentSearchConfirmation = "skipContentSearchConfirmation"
     static let requireAuthentication = "requireAuthentication"
     static let autoTypeSequence = "autoTypeSequence"
+    /// Locking (and launching) leaves the app locked until Touch ID or the login password.
+    static let unlockWithTouchID = "unlockWithTouchID"
 
     /// Defaults for settings read through UserDefaults. `@AppStorage` declarations repeat them.
     static var defaults: [String: Any] { [
@@ -50,6 +52,7 @@ enum SettingsKey {
         rememberRecents: true,
         requireAuthentication: AuthenticationRequirement.off.rawValue,
         autoTypeSequence: AutoType.defaultSequence,
+        unlockWithTouchID: true,
     ] }
 }
 
@@ -81,10 +84,11 @@ enum RevealKey {
 }
 
 enum LockReason {
-    case manual, screenLocked, idle
+    case launch, manual, screenLocked, idle
 
     var message: String {
         switch self {
+        case .launch: "Pass for macOS is locked."
         case .manual: "You locked Pass for macOS."
         case .screenLocked: "Pass for macOS locked when the screen locked or the Mac went to sleep."
         case .idle: "Pass for macOS locked after a period of inactivity."
@@ -235,6 +239,14 @@ final class AppModel {
     /// After Touch ID succeeds, it is not asked for again until this time (or a lock).
     @ObservationIgnored private var authenticatedUntil: Date?
     @ObservationIgnored private var authenticationInFlight: Task<Bool, Never>?
+    /// Nothing is decrypted while locked. Set at launch and by `lock` when unlocking needs
+    /// Touch ID (`SettingsKey.unlockWithTouchID`); cleared only by `unlock`.
+    private(set) var isLocked = false
+    private(set) var lockReason: LockReason = .launch
+    #if DEBUG
+    /// Demo checks answer the Touch ID prompt with this instead of the system dialog.
+    @ObservationIgnored var demoAuthenticator: ((String) async -> Bool)?
+    #endif
     static let authenticationGracePeriod: TimeInterval = 5 * 60
     @ObservationIgnored private var revealTimers: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
@@ -287,6 +299,10 @@ final class AppModel {
     func bootstrap() async {
         guard !didBootstrap else { return }
         didBootstrap = true
+        if unlockRequiresAuthentication {
+            isLocked = true
+            lockReason = .launch
+        }
         autoLock = AutoLockMonitor(model: self)
         quickAccessPanel = QuickAccessPanelController(model: self)
         hotKey = GlobalHotKey { [weak self] in self?.quickAccessPanel?.toggle() }
@@ -515,7 +531,8 @@ final class AppModel {
         }
         switch node.kind {
         case .folder: detail = .folder(node)
-        case .entry: decrypt(node)
+        case .entry:
+            if isLocked { detail = .locked(node, lockReason) } else { decrypt(node) }
         }
     }
 
@@ -680,6 +697,7 @@ final class AppModel {
     func quickCopy(_ node: StoreNode, _ field: QuickCopyField) async throws -> String {
         quickAccessBusy = true
         defer { quickAccessBusy = false }
+        guard await unlock() else { throw CancellationError() }
         if field == .password, !(await authorize(.copy, reason: "copy a password")) { throw CancellationError() }
         let data = try await makeDecryptor().decrypt(entry: node.path)
         guard case .text(let entry) = EntryParser.parse(data) else { throw QuickCopyError.binary }
@@ -707,6 +725,10 @@ final class AppModel {
     func startContentSearch() {
         guard let entries = snapshot?.entries, !entries.isEmpty,
               !searchQuery.isEmpty else { return }
+        if isLocked {
+            Task { if await unlock() { startContentSearch() } }
+            return
+        }
         cancelContentSearch()
         let query = searchText
         let decryptor = makeDecryptor()
@@ -788,7 +810,7 @@ final class AppModel {
         let target = autoTypeTarget
         quickAccessBusy = true
         defer { quickAccessBusy = false }
-        guard await authorize(.copy, reason: "type a password") else { throw CancellationError() }
+        guard await unlock(), await authorize(.copy, reason: "type a password") else { throw CancellationError() }
         let data = try await makeDecryptor().decrypt(entry: node.path)
         guard case .text(let entry) = EntryParser.parse(data) else { throw QuickCopyError.binary }
         _ = try autoTypeActions(entry) // report sequence problems in the panel, before closing it
@@ -850,6 +872,9 @@ final class AppModel {
     private func authenticate(reason: String) async -> Bool {
         if let authenticationInFlight { return await authenticationInFlight.value }
         let task = Task<Bool, Never> { @MainActor in
+            #if DEBUG
+            if let demoAuthenticator { return await demoAuthenticator(reason) }
+            #endif
             let context = LAContext()
             var error: NSError?
             guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
@@ -1022,13 +1047,52 @@ final class AppModel {
         showHistory = false
         clearHistoryVersion()
         authenticatedUntil = nil
+        if unlockRequiresAuthentication {
+            isLocked = true
+            lockReason = reason
+        }
         switch detail {
-        case .loaded(let node, _), .loading(let node):
+        case .loaded(let node, _), .loading(let node), .failed(let node, _):
             detail = .locked(node, reason)
         default:
             break
         }
     }
+
+    var unlockRequiresAuthentication: Bool {
+        UserDefaults.standard.bool(forKey: SettingsKey.unlockWithTouchID)
+    }
+
+    /// Whether Lock does anything: there is something decrypted, or the app is unlocked and
+    /// locking would require Touch ID again.
+    var canLock: Bool {
+        hasDecryptedContent || (unlockRequiresAuthentication && !isLocked)
+    }
+
+    /// Asks for Touch ID (or the login password) if locked, then decrypts the selected entry.
+    /// Returns whether the app is unlocked. Always prompts: `lock` cleared the grace period.
+    @discardableResult
+    func unlock() async -> Bool {
+        guard isLocked else { return true }
+        guard await authenticate(reason: "unlock your passwords") else { return false }
+        isLocked = false
+        if case .locked = detail { retry() }
+        return true
+    }
+
+    /// Changing a security setting to something weaker while locked needs Touch ID, so the
+    /// Settings window is not a way around the lock. Returns whether to apply the change.
+    func allowWeakeningSecurity() async -> Bool {
+        await unlock()
+    }
+
+    #if DEBUG
+    /// Demo capture only: unlocks without Touch ID.
+    func demoUnlock() {
+        isLocked = false
+        if case .locked = detail { retry() }
+    }
+    #endif
 
     // MARK: Settings
 
