@@ -167,6 +167,17 @@ public struct StoreEditor: Sendable {
         try await insert(path, data: data, replacing: false)
     }
 
+    /// Puts an earlier version of an existing entry back: decrypts it from git history (piped,
+    /// never on disk) and writes it over `path` with `pass insert`, which encrypts it for the
+    /// folder's current keys and commits. The version it replaces stays in history. Returns the
+    /// restored bytes, so they can be shown without decrypting again.
+    @discardableResult
+    public func restore(_ version: EntryHistory.Version, over path: String) async throws -> Data {
+        let data = try await EntryHistory.decrypt(version, configuration: configuration)
+        try await insert(path, data: data, replacing: true)
+        return data
+    }
+
     /// `insert` for any bytes (binary entries included).
     public func insert(_ path: String, data: Data, replacing: Bool) async throws {
         let file = try StorePaths.fileURL(forEntry: path, in: configuration.storeURL)

@@ -538,6 +538,9 @@ struct IntegrationTests {
         let sync = GitSync(configuration: config)
 
         #expect(try await sync.sync() == .init(pulled: 0, pushed: 0)) // nothing to do
+        let none = try #require(await GitInfo.pendingChanges(configuration: config))
+        #expect(none.upstream == "origin/main" || none.upstream == "origin/master")
+        #expect(none.incoming.isEmpty && none.outgoing.isEmpty && none.incomingCount == 0)
         try await commitElsewhere("two")
         #expect(try await sync.sync() == .init(pulled: 1, pushed: 0))
         #expect(FileManager.default.fileExists(atPath: config.storeURL.appendingPathComponent("two.gpg").path))
@@ -550,9 +553,43 @@ struct IntegrationTests {
         try await sandbox.insert("five", "5\n")
         let remoteBefore = try await git(["rev-parse", "HEAD"], in: remote)
         #expect(try await git(["rev-parse", "HEAD"], in: other) == remoteBefore) // the other push went through
+        // Incoming and outgoing list both sides, by entry name (as of that fetch).
+        _ = try await git(["fetch", "--quiet"], in: config.storeURL)
+        let both = try #require(await GitInfo.pendingChanges(configuration: config))
+        #expect(both.incomingCount == 1 && both.outgoingCount == 1)
+        #expect(both.incoming.first?.subject == "four" && both.incoming.first?.author == "Other")
+        #expect(both.incoming.first?.files == [.init(kind: .added, path: "four", oldPath: nil, isEntry: true)])
+        #expect(both.outgoing.first?.files.map(\.path) == ["five"])
         await #expect(throws: GitSyncError.diverged) { try await sync.sync() }
         #expect(try await git(["rev-parse", "HEAD"], in: remote) == remoteBefore)
         #expect(!FileManager.default.fileExists(atPath: config.storeURL.appendingPathComponent("four.gpg").path))
+    }
+
+    /// An earlier version is written back with pass insert and committed; the replaced one stays in history.
+    @Test func restoresAnEarlierVersion() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        try await sandbox.pass(["git", "init"])
+        for (key, value) in [("user.name", "Tester"), ("user.email", "tester@pass-macos.invalid"), ("commit.gpgsign", "false")] {
+            try await sandbox.pass(["git", "config", key, value])
+        }
+        try await sandbox.insert("web/site", "first\r\nuser: a\r\n")
+        try await sandbox.insert("web/site", "second\nuser: b\n")
+        let config = sandbox.config
+        let versions = await EntryHistory.versions(forEntry: "web/site", configuration: config)
+        let oldest = try #require(versions.last)
+        let editor = StoreEditor(configuration: config, trash: { _ in Issue.record("tried to use the real Trash") })
+
+        let data = try await editor.restore(oldest, over: "web/site")
+        #expect(String(decoding: data, as: UTF8.self) == "first\r\nuser: a\r\n")
+        let now = try await GPGDecryptor(configuration: config).decrypt(entry: "web/site")
+        #expect(now == data) // byte for byte, \r\n included
+        let after = await EntryHistory.versions(forEntry: "web/site", configuration: config)
+        #expect(after.count == versions.count + 1) // committed; "second" is still in history
+        #expect((await GitInfo.status(configuration: config))?.changes == 0)
+
+        // Only over an entry that exists.
+        await #expect(throws: PassError.self) { try await editor.restore(oldest, over: "web/missing") }
     }
 
     @Test func deletesToTrashWithoutGit() async throws {

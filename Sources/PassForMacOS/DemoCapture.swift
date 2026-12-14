@@ -624,7 +624,21 @@ final class DemoDirector {
         _ = await gitOutput(["push", "--quiet"], in: clone)
         model.fetch()
         check("fetch sees the remote change", await waitFor { self.model.storeActivity == nil && self.model.gitStatus?.behind == 1 })
+        model.showIncomingAndOutgoing()
+        check("incoming lists the other Mac's commit", await waitFor {
+            !self.model.isFetchingRemoteChanges && self.model.remoteChanges?.incoming.first?.subject == "Rename on another Mac"
+        })
+        let renamed = model.remoteChanges?.incoming.first?.files.first
+        check("incoming names the renamed entry", model.remoteChanges?.incoming.first?.files.count == 1 && renamed?.kind == .renamed
+              && renamed?.path == "Email/fastmail-old" && renamed?.oldPath == "Email/fastmail" && renamed?.isEntry == true)
+        check("nothing outgoing", model.remoteChanges?.outgoingCount == 0 && model.remoteChangesProblem == nil)
+        await pause(0.6)
+        if let sheet = window?.attachedSheet { save(sheet, "incoming-outgoing") }
         model.pull()
+        check("pulling empties the incoming list", await waitFor { self.model.storeActivity == nil && self.model.remoteChanges?.incomingCount == 0 })
+        model.showRemoteChanges = false
+        check("closing the sheet forgets the lists", model.remoteChanges == nil)
+        _ = await waitFor { self.window?.attachedSheet == nil }
         check("pull brings it in", await waitFor { self.model.storeActivity == nil && self.model.nodeIndex["Email/fastmail-old"] != nil })
         check("tree shows the pulled rename", await treeShows { $0.contains("fastmail-old") && !$0.contains("fastmail") })
         check("nothing left to push or pull", await waitFor { self.model.gitStatus?.ahead == 0 && self.model.gitStatus?.behind == 0 })
@@ -723,6 +737,23 @@ final class DemoDirector {
         check("pass committed the new password", await lastSubject() == "Add given password for Work/aws-console to store.")
         await pause(1.5)
         check("replacing doesn't flag the entry as changed on disk", !model.entryChangedOnDisk)
+
+        // Restore the version from before the new password.
+        check("history lists the replaced version", await waitFor { self.model.entryHistory.count > 1 })
+        model.showHistory = true
+        if let previous = model.entryHistory.dropFirst().first { model.selectHistoryVersion(previous) }
+        check("the earlier version decrypts", await waitFor { if case .loaded = self.model.historyVersion { true } else { false } })
+        check("restore is offered", model.canRestoreHistoryVersion)
+        await pause(0.6)
+        if let sheet = window?.attachedSheet { save(sheet, "history-restore") }
+        if case .loaded(let version, _) = model.historyVersion { model.restoreHistoryVersion(version) }
+        check("restore puts the earlier version back", await waitFor { self.model.storeActivity == nil && self.model.currentEntry?.raw == before })
+        check("the restored version is stored exactly", await decrypted("Work/aws-console") == before)
+        check("restoring closes History and drops the old version", !model.showHistory && model.historyVersion == nil)
+        check("pass committed the restore", await lastSubject() == "Add given password for Work/aws-console to store.")
+        await pause(1.5)
+        check("restoring doesn't flag the entry as changed on disk", !model.entryChangedOnDisk && model.actionError == nil)
+        _ = await waitFor { self.window?.attachedSheet == nil }
 
         // Duplicate with pass cp.
         guard let github = model.nodeIndex["Work/gitlab"] else { return finish("no Work/gitlab") }

@@ -251,6 +251,8 @@ struct GitActions: View {
         Divider()
         Button("Sync (Pull, Then Push)") { model.sync() }
             .disabled(!model.canSyncWithRemote)
+        Button("Incoming and Outgoing Changes…") { model.showIncomingAndOutgoing() }
+            .disabled(!model.canSync || model.gitStatus?.ahead == nil)
         Divider()
         Button("Fetch") { model.fetch() }
             .disabled(!model.canSync)

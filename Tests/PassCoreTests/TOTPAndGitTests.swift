@@ -58,6 +58,20 @@ import Testing
 }
 
 @Suite struct GitInfoTests {
+    @Test func parsesCommitsToPullAndPush() {
+        let log = "\u{1e}" + String(repeating: "a", count: 40) + "\0aaaaaaa\0Ann\02026-12-01T10:00:00+00:00\0Rename web/a to web/b.\n\n"
+            + "R100\tweb/a.gpg\tweb/b.gpg\n"
+            + "\u{1e}" + String(repeating: "b", count: 40) + "\0bbbbbbb\0Bo\02026-12-02T10:00:00+00:00\0Various\n\n"
+            + "A\tnew.gpg\nM\tweb/.gpg-id\nD\told.gpg\nM\tmail/x.gpg\n"
+        let commits = GitInfo.parsePendingCommits(log)
+        #expect(commits.map(\.subject) == ["Rename web/a to web/b.", "Various"])
+        #expect(commits[0].files == [.init(kind: .renamed, path: "web/b", oldPath: "web/a", isEntry: true)])
+        #expect(commits[1].files.map(\.kind) == [.added, .modified, .deleted, .modified])
+        #expect(commits[1].files.map(\.path) == ["new", "web/.gpg-id", "old", "mail/x"])
+        #expect(commits[1].files.map(\.isEntry) == [true, false, true, true])
+        #expect(commits[1].author == "Bo" && commits[1].shortHash == "bbbbbbb")
+    }
+
     @Test func parsesPorcelainStatus() {
         let output = """
         # branch.oid 1234

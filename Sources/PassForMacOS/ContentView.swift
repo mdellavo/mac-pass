@@ -56,6 +56,9 @@ struct ContentView: View {
         .sheet(isPresented: $model.showDiagnostics) {
             DiagnosticsView()
         }
+        .sheet(isPresented: $model.showRemoteChanges) {
+            RemoteChangesSheet()
+        }
         .sheet(isPresented: $model.showHistory) {
             HistorySheet()
         }
@@ -156,7 +159,11 @@ struct SidebarView: View {
                     }
                     if let git = model.gitStatus {
                         HStack(spacing: 4) {
-                            GitStatusLine(status: git)
+                            Button { model.showIncomingAndOutgoing() } label: { GitStatusLine(status: git) }
+                                .buttonStyle(.plain)
+                                .disabled(git.ahead == nil)
+                                .help(git.ahead == nil ? "This branch has no remote branch"
+                                      : "Show incoming and outgoing changes")
                             // Click to sync (pull, then push); the arrow opens the other git actions.
                             Menu {
                                 GitActions()

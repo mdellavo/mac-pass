@@ -109,6 +109,12 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   secrets are refused, and only `folder:` runs without decrypting.
 - **History decrypts through pipes only** (`EntryHistory`): `git show` output goes to `gpg --decrypt`'s
   stdin. The old version lives in `AppModel.historyVersion` and is cleared on lock and selection change.
+- **Restoring an earlier version** (`AppModel.restoreHistoryVersion`, `StoreEditor.restore(_:over:)`) decrypts it
+  again from git through pipes and writes the bytes with `pass insert --force` over the open entry, after the
+  same `FileStamp` check as the editor, then shows it with `showSaved` (only if `lockGeneration` didn't change).
+- **Incoming and outgoing changes** (`GitInfo.pendingChanges`, `RemoteChangesSheet`) are read-only `git log`
+  with `--relative`: commit details and entry names only, never contents. The sheet's fetch failure stays
+  in the sheet (`remoteChangesProblem`); the lists are dropped when it closes.
 - **Binary entries are previewed from memory** (`BinaryContent`, `BinaryEntryView`) behind a reveal key.
   Never write them to a temporary file, Quick Look included.
 - **Nothing decrypts while `AppModel.isLocked`.** With `unlockWithTouchID` on (the default) the app starts

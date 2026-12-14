@@ -32,7 +32,8 @@ and your phone app keep working alongside it.
 - **Tags and expiry dates** from `tags:` and `expires:` fields, with a warning when a password has
   expired or expires within 30 days
 - **Entry history** (⇧⌘H) from the store's git log, following renames. Pick a version to decrypt it
-  and see which fields changed since, by name.
+  and see which fields changed since, by name. **Restore This Version** saves it back with `pass insert`
+  (re-encrypted for the folder's current keys and committed), so the version it replaces stays in history.
 - **Previews for binary entries**: images and PDFs stored with `pass insert -m < file`, shown from
   memory behind a reveal button
 - **Entry details**: path, modified date, last git commit and who the entry is encrypted for
@@ -59,7 +60,9 @@ and your phone app keep working alongside it.
   branch, tag or stash holds the entry, it says so and stops. Backups and other clones keep their copies.
 - **Git sync**: one Sync step (⌃⌘K, or click the sync button under the tree) pulls, then pushes; it only
   fast-forwards and stops before pushing if both sides changed. Turn on **Sync when Pass for macOS
-  opens** in Settings to do it at every launch, in the background. Commit, fetch, pull and push are there too,
+  opens** in Settings to do it at every launch, in the background. **Incoming and Outgoing Changes**
+  (⇧⌃⌘K, or click the branch under the tree) fetches and lists the commits to pull and to push, with the
+  entries each one adds, changes, renames or deletes, by name only. Commit, fetch, pull and push are there too,
   in the Git menu and the button's menu, with
   marks in the tree for entries that are new, changed, not pushed or in conflict
 - **Live updates** when other tools change the store (`pass`, Finder, `git pull`, a sync app). Renamed
@@ -209,7 +212,9 @@ the password and are never searched.
 | New folder | ⇧⌘N |
 | Delete the selected entry or folder | Delete (in the tree) |
 | Commit changes | ⌘K |
+| Sync (pull, then push) | ⌃⌘K |
 | Pull, push | ⌥⌘K, ⇧⌘K |
+| Incoming and outgoing changes | ⇧⌃⌘K |
 | In Quick Access: copy password, username or code, Auto-Type, or open the entry | ↩, ⌥↩, ⌃↩, ⇧↩, ⌘↩ |
 
 ## Roadmap

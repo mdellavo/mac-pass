@@ -57,6 +57,9 @@ struct PassForMacOSApp: App {
                 Button("Sync (Pull, Then Push)") { model.sync() }
                     .keyboardShortcut("k", modifiers: [.command, .control])
                     .disabled(!model.canSyncWithRemote)
+                Button("Incoming and Outgoing Changes…") { model.showIncomingAndOutgoing() }
+                    .keyboardShortcut("k", modifiers: [.command, .control, .shift])
+                    .disabled(!model.canSync || model.gitStatus?.ahead == nil)
                 Divider()
                 Button("Fetch") { model.fetch() }
                     .disabled(!model.canSync)

@@ -224,6 +224,14 @@ final class AppModel {
     private(set) var gitStatus: GitInfo.Status?
     /// Why the sync at launch failed, shown under the tree until dismissed or a sync succeeds.
     var syncProblem: String?
+    /// The Incoming and Outgoing sheet: commits to pull and to push, with entry names only.
+    var showRemoteChanges = false {
+        didSet { if !showRemoteChanges { remoteChanges = nil; remoteChangesProblem = nil } }
+    }
+    private(set) var remoteChanges: GitInfo.PendingChanges?
+    /// Why the sheet's fetch failed; the lists then show the last fetch.
+    private(set) var remoteChangesProblem: String?
+    private(set) var isFetchingRemoteChanges = false
     /// Per-file git states for the tree (paths only, nothing decrypted).
     private(set) var gitTree = GitTreeStatus()
     /// What a store change or git command is doing ("Moving…", "Pushing…"), while it runs.
@@ -1253,6 +1261,7 @@ extension AppModel {
     func refreshGitState() async {
         gitStatus = await GitInfo.status(configuration: configuration)
         gitTree = gitStatus == nil ? GitTreeStatus() : await GitSync.treeStatus(configuration: configuration) ?? GitTreeStatus()
+        if showRemoteChanges { remoteChanges = await GitInfo.pendingChanges(configuration: configuration) }
         let deleted = gitStatus == nil ? [] : await DeletedEntries.list(configuration: configuration)
         if deleted != deletedEntries { deletedEntries = deleted }
         // A deleted entry that was restored (here or elsewhere) leaves the Trash.
@@ -1443,6 +1452,33 @@ extension AppModel {
         actionError = syncProblem
     }
 
+    /// Opens the Incoming and Outgoing sheet: shows what the last fetch knows straight away, then
+    /// fetches (git only, nothing decrypted) and updates the lists. A failed fetch is shown in the
+    /// sheet, not as an alert.
+    func showIncomingAndOutgoing() {
+        showRemoteChanges = true
+        remoteChangesProblem = nil
+        Task {
+            remoteChanges = await GitInfo.pendingChanges(configuration: configuration)
+            await fetchRemoteChanges()
+        }
+    }
+
+    func fetchRemoteChanges() async {
+        guard showRemoteChanges, canSync, !isFetchingRemoteChanges else { return }
+        isFetchingRemoteChanges = true
+        defer { isFetchingRemoteChanges = false }
+        let sync = GitSync(configuration: configuration)
+        do {
+            try await perform("Fetching…") { try await sync.fetch() }
+            remoteChangesProblem = nil
+        } catch {
+            remoteChangesProblem = error.localizedDescription
+        }
+        await refreshGitState()
+        if showRemoteChanges { remoteChanges = await GitInfo.pendingChanges(configuration: configuration) }
+    }
+
     /// Sync needs a remote branch, and nothing waiting to be force pushed (the histories differ then).
     var canSyncWithRemote: Bool { canSync && gitStatus?.ahead != nil && pendingForcePush == nil }
 
@@ -1461,11 +1497,12 @@ extension AppModel {
 
     // MARK: Helpers
 
-    private func perform(_ activity: String, _ body: @escaping @Sendable () async throws -> Void) async throws {
+    @discardableResult
+    private func perform<T: Sendable>(_ activity: String, _ body: @escaping @Sendable () async throws -> T) async throws -> T {
         guard storeActivity == nil else { throw StoreEditError.failed("Wait for “\(storeActivity ?? "")” to finish.") }
         storeActivity = activity
         defer { storeActivity = nil }
-        try await body()
+        return try await body()
     }
 
     func report(_ title: String, _ error: Error) {
@@ -1836,6 +1873,48 @@ extension AppModel {
                 if copyAfterwards { copy(draft.password, label: "Password", sensitive: true) }
             } catch {
                 report("Couldn’t Change the Password", error)
+            }
+        }
+    }
+}
+
+// MARK: - Restoring an earlier version
+
+extension AppModel {
+    /// Whether the version shown in the History sheet can replace the open entry.
+    var canRestoreHistoryVersion: Bool {
+        guard case .loaded = historyVersion, case .loaded = detail else { return false }
+        return canEditStore && !isLocked && !entryChangedOnDisk
+    }
+
+    /// Writes an earlier version back over the open entry with `pass insert` (re-encrypted for the
+    /// folder's current keys and committed, so the version it replaces stays in history). The
+    /// version is decrypted again from git, byte for byte, so binary entries work too. Refused if
+    /// the file changed since it was opened.
+    func restoreHistoryVersion(_ version: EntryHistory.Version) {
+        guard case .loaded(let node, _) = detail, canRestoreHistoryVersion else { return }
+        let stamp = openEntryStampForEditing
+        let generation = lockGeneration
+        let configuration = configuration
+        Task {
+            do {
+                let file = try StorePaths.fileURL(forEntry: node.path, in: configuration.storeURL)
+                if let stamp, stamp.compare(with: file).changed { throw EntryEditError.changedOnDisk }
+                let data = try await perform("Restoring “\(node.name)” from \(version.date.formatted(date: .abbreviated, time: .shortened))…") {
+                    try await StoreEditor(configuration: configuration).restore(version, over: node.path)
+                }
+                let newStamp = FileStamp.read(file)
+                showHistory = false
+                await reloadStore()
+                // Restored, but the app locked meanwhile: don't put the text back on screen.
+                guard lockGeneration == generation, selection == node.id else { return }
+                if case .text(let entry) = EntryParser.parse(data) {
+                    showSaved(node.path, content: entry, stamp: newStamp)
+                } else {
+                    retry()
+                }
+            } catch {
+                report("Couldn’t Restore the Earlier Version", error)
             }
         }
     }

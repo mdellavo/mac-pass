@@ -10,6 +10,11 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
 - **Sync at launch** (Settings ▸ General ▸ Git, off by default): pulls, then pushes, in the
   background when the app opens. If it fails (offline, or both sides changed), a line under the
   tree says so instead of an alert.
+- **Incoming and Outgoing Changes** (Git menu, ⇧⌃⌘K, or click the branch under the tree): fetches,
+  then lists the commits to pull and to push, with the entries each one adds, changes, renames or
+  deletes. Names and commit details only: nothing is decrypted.
+- **Restore an earlier version** from an entry's history: Restore This Version saves it again with
+  pass, encrypted for the folder's current keys, and commits. The version it replaces stays in history.
 
 ## [0.4.1] - 2026-12-14
 

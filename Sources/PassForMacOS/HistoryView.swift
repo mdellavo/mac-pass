@@ -6,6 +6,7 @@ import SwiftUI
 struct HistorySheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var confirmRestore: EntryHistory.Version?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,16 +28,42 @@ struct HistorySheet: View {
             }
             Divider()
             HStack {
-                Text("Versions come from the store’s git history. Selecting one decrypts it with gpg; nothing is written to disk.")
+                Text("Versions come from the store’s git history. Selecting one decrypts it in memory; Restore saves it again with pass.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
+                if case .loaded(let version, let content) = model.historyVersion {
+                    let same = isSameAsNow(content)
+                    Button("Restore This Version…") { confirmRestore = version }
+                        .disabled(!model.canRestoreHistoryVersion || same)
+                        .help(same ? "The entry has the same contents now"
+                              : model.entryChangedOnDisk ? "The entry changed on disk: close this and reload it first"
+                              : "Replace the entry with this version. The current version stays in history.")
+                }
                 Button("Done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
             .padding(12)
         }
         .frame(width: 820, height: 520)
+        .confirmationDialog(confirmTitle, isPresented: Binding(
+            get: { confirmRestore != nil }, set: { if !$0 { confirmRestore = nil } }),
+            presenting: confirmRestore) { version in
+            Button("Restore") { model.restoreHistoryVersion(version) }
+            Button("Cancel", role: .cancel) {}
+        } message: { version in
+            Text("The entry becomes what it was on \(version.date.formatted(date: .long, time: .shortened)). pass saves and commits it, encrypted for the folder’s current keys. The current version stays in the history, so you can restore it again.")
+        }
+    }
+
+    private var confirmTitle: String {
+        "Restore “\(model.entryMetadata.map { ($0.path as NSString).lastPathComponent } ?? "entry")” to This Version?"
+    }
+
+    /// Whether the selected version holds what the entry holds now.
+    private func isSameAsNow(_ content: DecryptedContent) -> Bool {
+        if case .loaded(_, let current) = model.detail { return current == content }
+        return false
     }
 
     @ViewBuilder private var detail: some View {
