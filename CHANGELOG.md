@@ -1,0 +1,81 @@
+# Changelog
+
+All notable changes to Pass for macOS. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and versions follow [Semantic Versioning](https://semver.org/). Install or upgrade with
+`brew upgrade --cask pass-macos`.
+
+## [Unreleased]
+
+## [0.4.0] - 2026-12-14
+
+### Added
+- **Recently Deleted** at the bottom of the tree: entries deleted with git (`pass rm`, from the app or
+  anywhere else), newest first. See when one was deleted, decrypt its last version (masked until
+  revealed), or **Restore** it, re-encrypted for the folder's current keys and committed. Drop an entry
+  on it to delete it.
+- **Delete Permanently** from Recently Deleted: erases an entry from the store's git history, including
+  names it had before a `pass mv`, then force pushes with a lease (only if nobody pushed since). It shows
+  exactly what will change, asks you to type the entry's name and for Touch ID, and refuses while there
+  are uncommitted changes or commits to pull.
+- **Sync** (Git ▸ Sync, ⌃⌘K, or clicking the sync button under the tree): pulls, then pushes, in one
+  step. It only fast-forwards, and stops before pushing if both sides changed.
+- **Duplicate** entries and folders with `pass cp`.
+- **Replace Password**: a new password from your generator settings, keeping every other line, like
+  `pass generate --in-place`.
+- **Templates** for new entries: Login, Credit Card, Bank Account, Identity, Secure Note, Wi-Fi, Server,
+  Database, API Credential and Software License. Empty template fields are dropped on save.
+- An **app icon**. The app had none, so macOS showed the generic icon.
+
+### Changed
+- Notes show in a fixed-width font in the fields view.
+- `card number`, `account number`, `iban`, `ssn` and `tax id` fields are masked as secrets.
+
+## [0.3.0] - 2026-12-13
+
+### Added
+- **Unlock with Touch ID** (on by default): the app starts locked and locks again on ⌘L, screen lock,
+  sleep and inactivity. Nothing decrypts until you unlock with Touch ID or your login password.
+- **Add and edit entries** (⌘N, ⌘E), saved with `pass insert`. Everything after the password line is
+  kept exactly as written, and saving refuses to overwrite a change made elsewhere.
+- **Password and passphrase generator** (⌥⌘G). Passphrases use the
+  [EFF Large Wordlist](https://www.eff.org/dice) (6 words ≈ 77 bits).
+- **Health report** (Window ▸ Health Report): weak, reused, old and expired passwords, sites that offer
+  one-time codes you haven't set up, and plain `http://` addresses.
+- **Breach check** (opt-in): Have I Been Pwned, sending only the first 5 characters of each password's
+  SHA-1 hash, or an offline Pwned Passwords file.
+- **Site icons** (opt-in), fetched from each site itself over https.
+- **Hidden from screenshots and screen sharing** (on by default).
+
+### Fixed
+- The tree now redraws after renames, moves and pulls; folders could show stale contents.
+
+## [0.2.0] - 2026-12-13
+
+### Added
+- **Organize the store**: rename, move (with drag and drop) and delete entries and folders, and create
+  folders, through `pass mv` and `pass rm`. Without git, deletes go to the Trash.
+- **Git**: commit, fetch, pull (fast-forward only) and push, with marks in the tree for entries that are
+  new, changed, not pushed or in conflict.
+- The app follows changes made by other tools, including renames and moves, keeping the selection,
+  favorites and expanded folders. Refresh (⌘R) rescans everything.
+
+## [0.1.0] - 2026-12-13
+
+First release, read-only.
+
+### Added
+- Store tree with favorites and recents; entry, fields and raw views; binary entry previews.
+- Secure clipboard (concealed, kept off Universal Clipboard, cleared automatically), masked secrets,
+  locking, and optional Touch ID before showing or copying secrets.
+- Fuzzy search, opt-in search inside entries, and filters (`user:`, `url:`, `tag:`, `folder:`,
+  `is:expired` and more).
+- Menu bar panel, Quick Access hotkey, Dock and login options.
+- One-time codes (TOTP), Large Type and QR codes, tags and expiry dates.
+- Entry history from git, and Auto-Type into the app you were using.
+- Setup check for gpg, pass, pinentry-mac, keys and the store.
+
+[Unreleased]: https://github.com/mdellavo/pass-macos/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/mdellavo/pass-macos/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/mdellavo/pass-macos/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/mdellavo/pass-macos/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/mdellavo/pass-macos/releases/tag/v0.1.0

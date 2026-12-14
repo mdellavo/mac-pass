@@ -154,6 +154,7 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 
 ## Roadmap
 
+Add user-visible changes to `CHANGELOG.md` under Unreleased; a release moves them under its version.
 `TODO.md` lists the planned features with priorities (Next, Later, Maybe, Won't do) and their security
 notes. Tick items off there when they ship.
 
