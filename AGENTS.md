@@ -129,6 +129,9 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 
 ## Roadmap
 
+`TODO.md` lists the planned features with priorities (Next, Later, Maybe, Won't do) and their security
+notes. Tick items off there when they ship.
+
 - M0 (scaffold, setup checks) and M1 (tree, decrypt, detail and raw view): done.
 - M2 (SecureClipboard, Entry menu shortcuts, lock on demand, screen lock, sleep or idle, Security settings): done.
 - M3 (`FuzzyMatcher` / `StoreSearch`, opt-in `ContentSearch`, FSEvents `StoreWatcher`): done.

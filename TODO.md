@@ -1,0 +1,200 @@
+# TODO
+
+Features still to build, from three sources:
+
+1. **pass itself**: commands, options and extensions the app doesn't use yet.
+2. **1Password** and **KeePassXC**: features those apps have that would fit a pass front end.
+3. **Housekeeping**: distribution, quality and polish.
+
+Each item notes how it maps to pass and any security catch. Priorities:
+
+- **Next**: clear value, fits the design, reasonable effort.
+- **Later**: worth doing, but bigger or less urgent.
+- **Maybe**: needs a decision first.
+- **Won't do**: conflicts with how pass works, or with the app's security rules (see `AGENTS.md`).
+
+Already done, so not listed: browsing, fuzzy and field search, masked fields, secure clipboard, Touch ID
+unlock, auto-lock, Quick Access, menu bar, Auto-Type, one-time codes, QR codes, Large Type, tags,
+expiry, favorites, recents, history from git, binary previews, add and edit, password and passphrase
+generator, rename, move, delete, new folders, git commit, fetch, pull and push, and git marks in the tree.
+
+---
+
+## 1. pass features not exposed yet
+
+### Commands and options
+
+- [ ] **Next: Duplicate an entry** (`pass cp`). Add "Duplicate…" to the context menu, as a template for
+      similar accounts. It goes through pass, so it re-encrypts for the destination's keys and commits.
+- [ ] **Next: Replace the password, keep the rest** (`pass generate --in-place`). Add a "Generate New
+      Password" action on an entry that keeps its fields and notes. The app already does this through
+      the editor; this makes it one click. Use the app's own generator and `pass insert`, so the value
+      never appears in arguments.
+- [ ] **Next: Respect pass's generator defaults.** Pre-fill the generator from
+      `PASSWORD_STORE_GENERATED_LENGTH`, `PASSWORD_STORE_CHARACTER_SET` and
+      `…_CHARACTER_SET_NO_SYMBOLS`. Apps opened from Finder don't see shell variables, so read them from
+      a shell once (`zsh -lic env`), or offer the same options in Settings.
+- [ ] **Next: Respect `PASSWORD_STORE_CLIP_TIME`** as the default clipboard-clear time, for the same
+      reason.
+- [ ] **Later: Manage who an entry is encrypted for** (`pass init [-p subfolder] gpg-id…`).
+  - Show and edit a folder's `.gpg-id`: add or remove recipients, picking from `gpg --list-keys`.
+  - pass then re-encrypts the folder.
+  - Warn before removing your own key.
+  - Show a progress bar, since this decrypts and re-encrypts every entry.
+- [ ] **Later: Check signed `.gpg-id` files** (`PASSWORD_STORE_SIGNING_KEY`).
+  - Check `.gpg-id.sig` and warn if the signature is missing or invalid. A tampered `.gpg-id` can add
+    an attacker's key to future encryptions.
+  - Offer to sign after editing recipients.
+- [ ] **Later: Create a new store** (`pass init`) or **clone one from a git remote** (`git clone` into
+      `PASSWORD_STORE_DIR`), from the setup screen. Today a new user must do this in Terminal first.
+- [ ] **Later: Set up a git remote and push for the first time** (`pass git remote add`,
+      `push -u`). Today "no upstream" sends you to Terminal.
+- [ ] **Later: Several stores** (more than one `PASSWORD_STORE_DIR`). Add a store switcher in the sidebar,
+      with favorites and settings per store. People often keep separate work and personal stores, or a
+      shared team store.
+- [ ] **Maybe: Search inside entries with pass's grep** (`pass grep`). The app's own search inside
+      entries already covers this, and skips secret fields, which `pass grep` doesn't. Only worth doing
+      for `grep`'s full regex syntax.
+- [ ] **Maybe: Alternative keys** (`PASSWORD_STORE_KEY`, `PASSWORD_STORE_GPG_OPTS`). Pass them through
+      for people who use them (smartcards, a specific subkey). Check that the setup check explains
+      them.
+- [ ] **Maybe: Copy any line by number** (`pass show -c N`). Copying a field covers almost all of this.
+
+### Extensions (`.extensions`, `PASSWORD_STORE_ENABLE_EXTENSIONS`)
+
+- [ ] **Next: Add a one-time code from a QR code** (the job of pass-otp's `otp insert` and `otp append`).
+  - Take the QR code from a screenshot, an image file or the clipboard, and read it with Vision on the
+    Mac.
+  - Validate the `otpauth://` URI with `TOTP`, then append it to the entry.
+  - This is the most common reason people drop to the command line.
+- [ ] **Next: Recognize HOTP** (counter-based) `otpauth://hotp` lines: show a "Next code" button that
+      increments the counter and saves the entry, as `pass otp` does.
+- [ ] **Later: Import** (the job of pass-import). Import from 1Password (`.1pux`), Bitwarden (JSON),
+      KeePass and KeePassXC (XML or CSV), LastPass and Chrome or Safari (CSV).
+  - Preview the entries before importing.
+  - Map fields to `key: value` lines and one-time secrets to `otpauth://` lines.
+  - Write each entry with `pass insert`, and pick a folder for them.
+  - Delete the export file afterwards, and warn about doing so.
+- [ ] **Later: Health report** (the job of pass-audit). See the 1Password and KeePassXC section for the
+      details.
+- [ ] **Maybe: Run user extensions.** List `.extensions/*.bash` and run them with arguments, showing
+      their output. That runs arbitrary scripts, so only if extensions are enabled in pass, behind a
+      warning.
+- [ ] **Won't do: pass-tomb.** It needs root and loop devices, so it doesn't fit a GUI.
+
+---
+
+## 2. Ideas from 1Password and KeePassXC
+
+### Security and health
+
+- [ ] **Next: Health report** (1Password's Watchtower, KeePassXC's Database Reports). It decrypts every
+      entry, like search inside entries does, only when you ask, and keeps no results after locking.
+  - Weak passwords (`PasswordStrength`), reused passwords and old passwords (last changed in git).
+  - Expired and expiring passwords (already shown per entry).
+  - Entries without a one-time code on sites that support one (2fa.directory's list, bundled, nothing
+    sent).
+  - Plain `http://` URLs.
+  - Compare passwords by hash and never show which secret matched; show entry names only.
+- [ ] **Next: Breach check against Have I Been Pwned**, opt-in. Use the k-anonymity range API: send only
+      the first 5 characters of the SHA-1 hash, add padding (`Add-Padding: true`), and never send the
+      full hash or any name. For people who want no network access, offer an offline check against a
+      downloaded hash file (as KeePassXC does).
+- [ ] **Next: Hide windows from screenshots and screen sharing** (KeePassXC's screen capture
+      protection). Set `NSWindow.sharingType = .none` on the main window, Quick Access and sheets, with
+      a setting to turn it off. The demo capture uses `cacheDisplay`, which still works. Check first
+      which capture methods respect it: newer ScreenCaptureKit-based capture may not, so describe it as
+      a best effort, not a guarantee.
+- [ ] **Later: Password history in the entry** (1Password's per-item password history). Reconstruct
+      earlier passwords from git history (already decryptable) and show them in a "Previous passwords"
+      list behind a reveal.
+- [ ] **Later: Recently deleted** (1Password's Archive, KeePassXC's recycle bin).
+  - Deleting from a git store is already recoverable: list deleted entries from `git log --diff-filter=D`
+    and offer "Restore", which checks out the file and commits it.
+- [ ] **Maybe: Travel Mode** (1Password). Mark folders as safe for travel, and hide the rest of the
+      store from the app until you turn it off. It can't remove files from disk the way 1Password
+      removes vaults from a device, so it would only hide them in the app. Not worth doing unless that's
+      stated clearly.
+
+### Filling in passwords
+
+- [ ] **Next: Auto-Type window matching** (KeePassXC).
+  - Pick the entry automatically from the frontmost app and its window title: an `autotype-window:`
+    field, or the entry's URL host matched against the browser's current tab (read through
+    Accessibility).
+  - A global hotkey types into the matching entry, and asks when more than one matches.
+- [ ] **Later: Browser extension** (KeePassXC-Browser, 1Password in the browser): fill logins in
+      Safari, Chrome and Firefox from the store.
+  - Use native messaging to a small helper, which needs Developer ID signing.
+  - Match on the `url:` field.
+  - Every request needs the app unlocked, and the extension must be paired.
+- [ ] **Later: AutoFill provider** (1Password's Universal Autofill, macOS Passwords). This is an
+      `ASCredentialProviderExtension`, so passwords appear in Safari and app sign-in fields. It needs
+      the App Sandbox for the extension, a Developer ID and an app group. The extension can't run
+      gpg itself, so the main app must answer it over XPC. Already on the roadmap as version 3.
+- [ ] **Maybe: Passkeys** (1Password, KeePassXC 2.7+). There's no pass convention for storing passkeys.
+      It needs a format (for example a `passkey:` field holding a COSE key) and the AutoFill provider.
+      Hold off until other pass clients agree on a format.
+
+### Organizing and entry types
+
+- [ ] **Next: Entry templates** (1Password's categories, such as Login, Credit Card, Secure Note,
+      Identity, Bank Account, Wi-Fi, SSH Key, API Credential and Software License). "New Entry" offers a
+      template that fills in `key:` lines, for example `card number:`, `expiry:` and `cvv:`, with secret
+      keys masked. These are still plain pass entries, so other clients read them fine.
+- [ ] **Next: Custom field types in the viewer.**
+  - Recognize `phone:`, `email:` (as mailto), address, and month/year card expiry.
+  - Add actions: call, open in Maps, and copy without spaces for card numbers.
+- [ ] **Later: Links between entries** (1Password's related items, KeePassXC's `{REF:…}`). Support a
+      `see: other/entry` field that opens the other entry, and in Auto-Type, a `{REF:path:field}`
+      placeholder that reads another entry's field.
+- [ ] **Later: Website icons** (1Password, KeePassXC). Show a small site icon from the entry's `url:` in
+      the tree. Fetching them reveals which sites you use, so make it opt-in. Fetch from the site itself,
+      not a third-party service. Cache icons outside the store and never commit them.
+- [ ] **Maybe: Sharing an entry** (1Password's share links). pass shares through recipients and git, not
+      links. The closest fit is "Share folder with…", which adds a recipient to a folder's `.gpg-id`
+      (see "Manage who an entry is encrypted for"). Never build a hosted link service.
+
+### Developer features
+
+- [ ] **Next: SSH agent** (1Password's SSH agent, KeePassXC's SSH Agent integration). Already on the
+      roadmap.
+  - Load keys stored in entries (`ssh-key:` field or binary attachment) into `ssh-agent` with
+    `ssh-add -` on stdin, never as a temporary file.
+  - Optional lifetime (`-t`), and remove them on lock (`ssh-add -d`).
+  - Show which keys are loaded.
+- [ ] **Later: Secrets for the command line** (1Password's `op run`, secret references). The pass command
+      line already does this, so it's covered outside the app. Instead, document recipes, for example
+      `export TOKEN=$(pass show api/token | head -1)`.
+- [ ] **Maybe: Git commit signing with a key in the store.** This would depend on the SSH agent. Low
+      demand.
+
+### Unlocking and devices
+
+- [ ] **Later: Hardware keys** (KeePassXC's YubiKey challenge-response). For pass this is gpg's job: a
+      YubiKey with OpenPGP works today through gpg-agent and `pinentry-mac`. Document it, and make the
+      setup check recognize smartcard keys (`gpg --card-status`).
+- [ ] **Won't do: Apple Watch unlock and cloud sync.** Sync is git's job in pass. Watch unlock is
+      covered by `LAContext` on Macs that support it, with no extra work.
+
+---
+
+## 3. Housekeeping
+
+- [ ] **Next: Developer ID signing and notarization** (already in the README roadmap). Without them,
+      every upgrade asks for Open Anyway and resets the Accessibility permission. The browser extension
+      and AutoFill both need them too.
+- [ ] **Next: Mention new versions.** Check the GitHub releases feed (opt-in, or with Homebrew's
+      `livecheck`) and show "Version X is available: `brew upgrade --cask pass-macos`". Don't build an
+      auto-updater: Homebrew owns the install.
+- [ ] **Next: Accessibility audit.**
+  - VoiceOver labels for icon buttons, git marks, strength meters and the masked password field.
+  - Full keyboard use of the tree, including moving items without drag and drop.
+- [ ] **Later: Localization.** Put all user-facing strings in a string catalog. The parsing of
+      `LC_MESSAGES=C` stderr is unaffected.
+- [ ] **Later: Run the demo checks in CI** (edit, watch and lock checks). They need a GUI session, so use
+      a macOS runner with a logged-in session.
+- [ ] **Later: Export** (KeePassXC's CSV, HTML and XML export, and the opposite of import). Only to a
+      file you choose, and warn that it's unencrypted. Low priority: the store is already plain files
+      and git.
+- [ ] **Maybe: Linux and Windows.** Out of scope for a native macOS app. qtpass covers other platforms.
