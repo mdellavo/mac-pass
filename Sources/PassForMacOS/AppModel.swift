@@ -12,6 +12,10 @@ enum DecryptBackend: String, CaseIterable, Identifiable {
 
 enum SettingsKey {
     static let storePath = "storePath"
+    /// `StoreList` as JSON: the stores to switch between (names and paths only).
+    static let stores = "stores"
+    /// Set once favorites and recents were copied to the current store's own keys.
+    static let storesMigrated = "storesMigrated"
     static let toolDirectory = "toolDirectory"
     static let backend = "backend"
     static let showRawContents = "showRawContents"
@@ -206,14 +210,20 @@ final class AppModel {
     private(set) var clipboardNotice: ClipboardNotice?
     /// Holds snippets of decrypted (non-secret) text, so it is cleared on lock and on every query change.
     private(set) var contentSearch: ContentSearchState = .idle
-    /// Entry paths, in the order they were starred.
-    private(set) var favorites: [String] = UserDefaults.standard.stringArray(forKey: SettingsKey.favorites) ?? [] {
-        didSet { UserDefaults.standard.set(favorites, forKey: SettingsKey.favorites) }
+    /// The stores to switch between. Loaded before favorites and recents, which it may migrate.
+    private(set) var storeList: StoreList = AppModel.loadStoreList() {
+        didSet { if let data = try? JSONEncoder().encode(storeList) { UserDefaults.standard.set(data, forKey: SettingsKey.stores) } }
     }
-    /// Most recently used entry paths, newest first.
-    private(set) var recents: [String] = UserDefaults.standard.stringArray(forKey: SettingsKey.recents) ?? [] {
-        didSet { UserDefaults.standard.set(recents, forKey: SettingsKey.recents) }
+    /// Entry paths, in the order they were starred. Each store has its own.
+    private(set) var favorites: [String] = UserDefaults.standard.stringArray(forKey: AppModel.storeKey(SettingsKey.favorites)) ?? [] {
+        didSet { UserDefaults.standard.set(favorites, forKey: Self.storeKey(SettingsKey.favorites)) }
     }
+    /// Most recently used entry paths, newest first. Each store has its own.
+    private(set) var recents: [String] = UserDefaults.standard.stringArray(forKey: AppModel.storeKey(SettingsKey.recents)) ?? [] {
+        didSet { UserDefaults.standard.set(recents, forKey: Self.storeKey(SettingsKey.recents)) }
+    }
+    /// Open folders of the stores switched away from, to restore when switching back (this run only).
+    @ObservationIgnored private var expandedFoldersByStore: [String: Set<String>] = [:]
     private(set) var entryMetadata: EntryMetadata?
     /// Git versions of the open entry (commit details only, nothing decrypted).
     private(set) var entryHistory: [EntryHistory.Version] = []
@@ -397,7 +407,11 @@ final class AppModel {
 
     /// Re-reads settings from UserDefaults, then rescans and rechecks.
     func applySettings() {
+        let previousStore = configuration.storeURL
         (configuration, backend) = Self.loadSettings()
+        if configuration.storeURL.standardizedFileURL != previousStore.standardizedFileURL {
+            storeDidSwitch(from: previousStore)
+        }
         // Pending force pushes belong to a store.
         pendingForcePush = Self.loadPendingForcePush()
         selection = nil
@@ -2136,12 +2150,7 @@ extension AppModel {
 
     /// Points the app at a store: the default location clears the setting, as pass would find it anyway.
     func useStore(at url: URL) {
-        if url.standardizedFileURL.path == PassConfiguration.defaultStoreURL().standardizedFileURL.path {
-            UserDefaults.standard.removeObject(forKey: SettingsKey.storePath)
-        } else {
-            UserDefaults.standard.set(url.path, forKey: SettingsKey.storePath)
-        }
-        applySettings()
+        switchStore(to: storeList.add(path: url.path, defaultStore: PassConfiguration.defaultStoreURL()))
     }
 
     /// Where a new store goes by default: pass's own location, unless something is already there.
@@ -2149,5 +2158,114 @@ extension AppModel {
         let url = PassConfiguration.defaultStoreURL()
         let isFree = (try? StoreSetup.checkDestination(url)) != nil // nil: it threw, so something is there
         return isFree ? url : url.deletingLastPathComponent().appendingPathComponent(".password-store-new", isDirectory: true)
+    }
+}
+
+// MARK: - Several stores
+
+extension AppModel {
+    /// The `storePath` setting, normalized: `""` for pass's default store.
+    static var currentStorePath: String {
+        StoreList.normalize(UserDefaults.standard.string(forKey: SettingsKey.storePath) ?? "",
+                            defaultStore: PassConfiguration.defaultStoreURL())
+    }
+
+    /// The UserDefaults key for a per-store setting of the current store.
+    static func storeKey(_ base: String) -> String {
+        StoreList.scopedKey(base, storePath: currentStorePath)
+    }
+
+    /// Reads the store list, adds the current store if it's missing, and the first time moves
+    /// favorites and recents to the current store's own keys (so they stay with that store).
+    static func loadStoreList() -> StoreList {
+        let defaults = UserDefaults.standard
+        var list = defaults.data(forKey: SettingsKey.stores).flatMap { try? JSONDecoder().decode(StoreList.self, from: $0) }
+            ?? StoreList()
+        let path = currentStorePath
+        if !defaults.bool(forKey: SettingsKey.storesMigrated) {
+            if !path.isEmpty {
+                for key in [SettingsKey.favorites, SettingsKey.recents] {
+                    let scoped = StoreList.scopedKey(key, storePath: path)
+                    if defaults.object(forKey: scoped) == nil, let values = defaults.stringArray(forKey: key) {
+                        defaults.set(values, forKey: scoped)
+                    }
+                }
+            }
+            defaults.set(true, forKey: SettingsKey.storesMigrated)
+        }
+        list.add(path: path, defaultStore: PassConfiguration.defaultStoreURL())
+        if let data = try? JSONEncoder().encode(list) { defaults.set(data, forKey: SettingsKey.stores) }
+        return list
+    }
+
+    /// The store shown now.
+    var currentStore: StoreList.Store {
+        storeList.store(withPath: Self.currentStorePath)
+            ?? StoreList.Store(name: StoreList.defaultName(for: configuration.storeURL), path: Self.currentStorePath)
+    }
+
+    var canSwitchStore: Bool { storeActivity == nil }
+
+    /// Switches the app to another store. Nothing decrypted from the old one survives: the open
+    /// entry, editor, old versions, search results and health report are all dropped.
+    func switchStore(to store: StoreList.Store) {
+        guard canSwitchStore else { return }
+        if storeList.store(withPath: store.path) == nil {
+            storeList.add(path: store.path, name: store.name, defaultStore: PassConfiguration.defaultStoreURL())
+        }
+        if store.path.isEmpty {
+            UserDefaults.standard.removeObject(forKey: SettingsKey.storePath)
+        } else {
+            UserDefaults.standard.set(store.path, forKey: SettingsKey.storePath)
+        }
+        applySettings()
+    }
+
+    /// Adds a folder that already holds a store, and switches to it.
+    func addExistingStore(at url: URL) {
+        useStore(at: url)
+    }
+
+    func renameStore(_ store: StoreList.Store, to name: String) {
+        storeList.rename(path: store.path, to: name)
+    }
+
+    /// Forgets a store (never the one shown): its files stay where they are. Its favorites and
+    /// recents go with it.
+    func removeStore(_ store: StoreList.Store) {
+        guard store.path != Self.currentStorePath else { return }
+        storeList.remove(path: store.path)
+        guard !store.path.isEmpty else { return } // the default store's keys are the plain ones
+        for key in [SettingsKey.favorites, SettingsKey.recents] {
+            UserDefaults.standard.removeObject(forKey: StoreList.scopedKey(key, storePath: store.path))
+        }
+        UserDefaults.standard.removeObject(forKey: "pendingForcePush." + store.path)
+    }
+
+    func moveStores(fromOffsets source: IndexSet, toOffset destination: Int) {
+        storeList.move(fromOffsets: source, toOffset: destination)
+    }
+
+    /// After the store changed (switcher, Settings or setup): drop everything that belonged to
+    /// the old one, and load the new one's favorites and recents.
+    func storeDidSwitch(from previous: URL) {
+        expandedFoldersByStore[previous.standardizedFileURL.path] = expandedFolders
+        expandedFolders = expandedFoldersByStore[configuration.storeURL.standardizedFileURL.path] ?? []
+        storeList.add(path: Self.currentStorePath, defaultStore: PassConfiguration.defaultStoreURL())
+        closeEditor()
+        entryEditor = nil
+        editRequest = nil
+        deleteRequest = nil
+        scrubRequest = nil
+        replacePasswordRequest = nil
+        showHistory = false
+        showRemoteChanges = false
+        cancelHealthReport()
+        siteHosts = [:]
+        deletedEntries = []
+        syncProblem = nil
+        searchText = ""
+        favorites = UserDefaults.standard.stringArray(forKey: Self.storeKey(SettingsKey.favorites)) ?? []
+        recents = UserDefaults.standard.stringArray(forKey: Self.storeKey(SettingsKey.recents)) ?? []
     }
 }

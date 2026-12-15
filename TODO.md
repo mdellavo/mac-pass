@@ -51,9 +51,11 @@ Items ticked below shipped since this list was first written; `CHANGELOG.md` say
       `PASSWORD_STORE_DIR`), from the setup screen. Today a new user must do this in Terminal first.
 - [ ] **Later: Set up a git remote and push for the first time** (`pass git remote add`,
       `push -u`). Today "no upstream" sends you to Terminal.
-- [ ] **Later: Several stores** (more than one `PASSWORD_STORE_DIR`). Add a store switcher in the sidebar,
+- [x] **Several stores** (more than one `PASSWORD_STORE_DIR`). Add a store switcher in the sidebar,
       with favorites and settings per store. People often keep separate work and personal stores, or a
-      shared team store.
+      shared team store. Favorites and recents are per store; other settings are shared.
+- [ ] **Maybe: Show every store at once** in Quick Access and search, rather than only the current one.
+      Each result would need its store, and copying from another store must not switch the window.
 - [ ] **Maybe: Search inside entries with pass's grep** (`pass grep`). The app's own search inside
       entries already covers this, and skips secret fields, which `pass grep` doesn't. Only worth doing
       for `grep`'s full regex syntax.

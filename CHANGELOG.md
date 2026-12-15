@@ -10,6 +10,10 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
 - **Sync at launch** (Settings ▸ General ▸ Git, off by default): pulls, then pushes, in the
   background when the app opens. If it fails (offline, or both sides changed), a line under the
   tree says so instead of an alert.
+- **Several stores**: a switcher above the tree and File ▸ Switch Store (⌃⌘1 to ⌃⌘9), with a list
+  in Settings ▸ General to add, rename, reorder and remove stores (removing never touches the
+  folder). Each store keeps its own favorites and recents. Switching drops everything decrypted
+  from the other store.
 - **Create or clone a store** (Pass for macOS menu, Settings, the setup check, or the empty sidebar):
   create one with `pass init` for keys you pick from your keyring, tracked with `pass git init`, or
   clone one with `git clone`. Then the app switches to it. Remote addresses holding a password are
@@ -31,6 +35,8 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
 - The expiry banner says "This entry has expired" rather than "This password has expired", since
   the date can belong to a card or a key.
 - An `address:` field that isn't a website is now an address, not a URL.
+- Settings ▸ General lists your stores instead of a single store location. Favorites and recents
+  you had stay with the store you were using.
 
 ## [0.4.1] - 2026-12-14
 

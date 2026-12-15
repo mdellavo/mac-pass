@@ -361,7 +361,8 @@ final class DemoDirector {
     /// of icons, so each row is reduced to its last word that is not a number: the name.
     func treeNames() -> [String] {
         let rows = sidebarRows()
-        guard let header = rows.firstIndex(of: "Store") else { return [] }
+        // The header is "Store" followed by the switcher's icon, which the text reader may pick up.
+        guard let header = rows.firstIndex(where: { $0 == "Store" || $0.hasPrefix("Store ") }) else { return [] }
         // Folder rows end with their entry count ("Email 3"): skip trailing numbers.
         return rows[(header + 1)...].compactMap { row in
             row.split(separator: " ").last { !$0.allSatisfy(\.isNumber) }.map(String.init)
@@ -922,6 +923,7 @@ final class DemoDirector {
 
         // Set up a store: create one, clone one, then switch back to the demo store.
         let demoStorePath = UserDefaults.standard.string(forKey: SettingsKey.storePath)
+        if !model.isFavorite("Work/aws-console") { model.toggleFavorite("Work/aws-console") }
         let setupRoot = store.deletingLastPathComponent()
         model.showStoreSetup = true
         _ = await waitFor { self.window?.attachedSheet != nil }
@@ -949,6 +951,23 @@ final class DemoDirector {
         } catch {
             check("refuses to create over a store", error is StoreSetup.SetupError)
         }
+        // Several stores: each has its own favorites, and switching drops the other store's state.
+        check("the store list has the demo store and the new one", model.storeList.stores.count == 2)
+        check("a new store starts without favorites", model.favorites.isEmpty)
+        if let demo = model.storeList.store(withPath: "") {
+            model.switchStore(to: demo)
+            check("switching back brings the demo store's favorites", await waitFor {
+                self.model.snapshot?.entries.isEmpty == false && !self.model.favorites.isEmpty
+            })
+            await open("Work/aws-console")
+            let newStore = model.storeList.stores.first { !$0.path.isEmpty }!
+            model.switchStore(to: newStore)
+            check("switching drops the open entry", await waitFor {
+                self.model.currentEntry == nil && self.model.snapshot?.entries.isEmpty == true
+            } && model.selection == nil && !model.hasDecryptedContent)
+            await pause(0.6)
+            if let window { save(window, "store-switcher") }
+        }
         let cloned = setupRoot.appendingPathComponent("cloned-store", isDirectory: true)
         let remotePath = setupRoot.appendingPathComponent("remote.git").path
         do {
@@ -968,6 +987,10 @@ final class DemoDirector {
         }
         model.applySettings()
         check("switches back to the demo store", await waitFor { self.model.configuration.storeURL.path == store.path && self.model.snapshot != nil })
+        check("the list has all three stores", model.storeList.stores.count == 3)
+        for other in model.storeList.stores where !other.path.isEmpty { model.removeStore(other) }
+        check("removing forgets the stores but keeps their folders", model.storeList.stores.count == 1
+              && FileManager.default.fileExists(atPath: cloned.appendingPathComponent(".gpg-id").path))
 
         // The app icon is in the bundle.
         check("app icon is bundled", Bundle.main.infoDictionary?["CFBundleIconFile"] as? String == "AppIcon"

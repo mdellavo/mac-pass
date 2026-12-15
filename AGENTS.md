@@ -121,6 +121,11 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - **Field types** (`EntryParser.kind`, `PassEntry.Field.phoneURL`, `emailURL`, `mapsURL`, `digitsOnly`): links are
   built only from fields already shown, never from secrets. `mailto:` accepts one plain address (no `?`, `&`
   or `%`, so no added recipients or body), `tel:` only a number. Copy Without Spaces is a sensitive copy.
+- **Several stores** (`StoreList`, `AppModel.switchStore`, `storeDidSwitch`): the list holds names and paths
+  only, in UserDefaults; `""` is pass's default store. Favorites and recents use `StoreList.scopedKey` (the
+  default store keeps the plain keys). Every store change, from the switcher, Settings or setup, goes through
+  `applySettings`, which calls `storeDidSwitch` to drop the other store's editor, history, health report,
+  search and sheets. Add new per-store state there. Removing a store only forgets it.
 - **Store setup** (`StoreSetup`, `StoreSetupSheet`): new stores go through `pass init -- <fingerprints>` and
   `pass git init`; clones through `GitSync.clone` (`-c protocol.ext.allow=never`, `--` before the address, a
   timeout, and nothing left behind on failure). `StoreSetup.validateRemote` refuses options, `transport::`

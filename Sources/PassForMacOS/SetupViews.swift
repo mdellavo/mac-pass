@@ -202,7 +202,6 @@ struct GeneralSettingsView: View {
     @AppStorage(SettingsKey.quickAccessHotKey) private var hotKey = HotKeyPreset.shiftCommandSpace.rawValue
     @State private var opensAtLogin = AppBehavior.opensAtLogin
     @State private var loginError: String?
-    @AppStorage(SettingsKey.storePath) private var storePath = ""
     @AppStorage(SettingsKey.toolDirectory) private var toolDirectory = ""
     @AppStorage(SettingsKey.backend) private var backend = DecryptBackend.pass.rawValue
     @AppStorage(SettingsKey.autoTypeSequence) private var autoTypeSequence = AutoType.defaultSequence
@@ -285,20 +284,7 @@ struct GeneralSettingsView: View {
             } footer: {
                 Text("Each pulls, then pushes your commits, in the background: at launch, or a moment after you save, rename, move, duplicate, delete or restore an entry here. It only fast-forwards: if both sides changed, it stops and says so under the tree. Git only moves encrypted files, so nothing is decrypted.")
             }
-            Section("Password Store") {
-                HStack {
-                    TextField("Location", text: $storePath,
-                              prompt: Text(PassConfiguration.defaultStoreURL().path))
-                        .onSubmit { model.applySettings() }
-                    Button("Choose…", action: chooseStore)
-                }
-                Text("Leave empty to use $PASSWORD_STORE_DIR or ~/.password-store.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Button("Create or Clone a Store…") {
-                    model.showMainWindow()
-                    model.showStoreSetup = true
-                }
-            }
+            StoreListSettings()
             Section("Tools") {
                 Picker("Decrypt using", selection: $backend) {
                     ForEach(DecryptBackend.allCases) { Text($0.title).tag($0.rawValue) }
@@ -312,17 +298,5 @@ struct GeneralSettingsView: View {
         }
         .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func chooseStore() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.showsHiddenFiles = true // ~/.password-store is hidden
-        panel.directoryURL = model.configuration.storeURL
-        if panel.runModal() == .OK, let url = panel.url {
-            storePath = url.path
-            model.applySettings()
-        }
     }
 }

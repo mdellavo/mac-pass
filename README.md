@@ -69,6 +69,9 @@ and your phone app keep working alongside it.
   entries each one adds, changes, renames or deletes, by name only. Commit, fetch, pull and push are there too,
   in the Git menu and the button's menu, with
   marks in the tree for entries that are new, changed, not pushed or in conflict
+- **Several stores**, for example personal and team: switch from the menu above the tree or with
+  File ▸ Switch Store (⌃⌘1 to ⌃⌘9). Each keeps its own favorites and recents. Add, rename, reorder
+  and remove them in Settings ▸ General; removing only takes a store off the list.
 - **Live updates** when other tools change the store (`pass`, Finder, `git pull`, a sync app). Renamed
   or moved entries and folders keep their selection, favorite and expanded state; an open entry that
   changes on disk offers to reload; Refresh (⌘R) rescans everything
@@ -175,8 +178,8 @@ gpgconf --kill gpg-agent
 **Pass for macOS → Check Setup…** checks this and everything else the app needs (gpg, pass, your secret
 keys and the store), and shows a command to copy for anything that's missing.
 
-The app uses `$PASSWORD_STORE_DIR` or `~/.password-store`. You can choose another store in
-**Settings → General**.
+The app uses `$PASSWORD_STORE_DIR` or `~/.password-store`. To use other stores too, add them with
+**File → Switch Store → Add Existing Store…**, or in **Settings → General**.
 
 ### No store yet?
 
@@ -232,6 +235,7 @@ the password and are never searched.
 | Sync (pull, then push) | ⌃⌘K |
 | Pull, push | ⌥⌘K, ⇧⌘K |
 | Incoming and outgoing changes | ⇧⌃⌘K |
+| Switch to store 1 to 9 | ⌃⌘1 … ⌃⌘9 |
 | In Quick Access: copy password, username or code, Auto-Type, or open the entry | ↩, ⌥↩, ⌃↩, ⇧↩, ⌘↩ |
 
 ## Roadmap

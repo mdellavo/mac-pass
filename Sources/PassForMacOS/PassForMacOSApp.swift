@@ -35,6 +35,8 @@ struct PassForMacOSApp: App {
                 Divider()
             }
             CommandGroup(after: .newItem) {
+                Menu("Switch Store") { StoreSwitcherItems(model: model, withShortcuts: true) }
+                Divider()
                 Button("New Entry…") { model.newEntry(in: model.folderForNewItems) }
                     .keyboardShortcut("n")
                     .disabled(!model.canEditStore)

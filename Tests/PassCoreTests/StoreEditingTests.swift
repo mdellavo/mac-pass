@@ -203,3 +203,47 @@ import Testing
         }
     }
 }
+
+@Suite struct StoreListTests {
+    let defaultStore = URL(fileURLWithPath: "/Users/me/.password-store", isDirectory: true)
+
+    @Test func addsEachFolderOnce() {
+        var list = StoreList()
+        let personal = list.add(path: "", defaultStore: defaultStore)
+        #expect(personal == .init(name: "password-store", path: ""))
+        // The default store written out in full is still the default store.
+        #expect(list.add(path: "/Users/me/.password-store/", defaultStore: defaultStore).path == "")
+        let work = list.add(path: "/Users/me/work/../stores/work-pass/", name: " Work ", defaultStore: defaultStore)
+        #expect(work == .init(name: "Work", path: "/Users/me/stores/work-pass"))
+        #expect(list.add(path: "/Users/me/stores/work-pass", defaultStore: defaultStore).name == "Work")
+        #expect(list.stores.count == 2)
+    }
+
+    @Test func namesAreUniqueAndEditable() {
+        var list = StoreList()
+        list.add(path: "/a/team", defaultStore: defaultStore)
+        let second = list.add(path: "/b/team", defaultStore: defaultStore)
+        #expect(second.name == "team 2")
+        list.rename(path: "/b/team", to: "  Family ")
+        list.rename(path: "/a/team", to: "   ") // ignored
+        #expect(list.stores.map(\.name) == ["team", "Family"])
+        list.move(fromOffsets: IndexSet(integer: 1), toOffset: 0)
+        #expect(list.stores.map(\.name) == ["Family", "team"])
+        list.remove(path: "/a/team")
+        #expect(list.stores.map(\.path) == ["/b/team"])
+    }
+
+    @Test func perStoreKeysLeaveTheDefaultStoreAlone() {
+        #expect(StoreList.scopedKey("favorites", storePath: "") == "favorites")
+        #expect(StoreList.scopedKey("favorites", storePath: "/x/team") == "favorites@/x/team")
+        #expect(StoreList.normalize("~/.password-store", defaultStore: URL(fileURLWithPath: NSHomeDirectory() + "/.password-store")) == "")
+    }
+
+    @Test func roundTripsAsJSON() throws {
+        var list = StoreList()
+        list.add(path: "", defaultStore: defaultStore)
+        list.add(path: "/x/team", name: "Team", defaultStore: defaultStore)
+        let decoded = try JSONDecoder().decode(StoreList.self, from: JSONEncoder().encode(list))
+        #expect(decoded == list)
+    }
+}

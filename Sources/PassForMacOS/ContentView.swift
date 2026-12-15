@@ -299,7 +299,20 @@ struct StoreSectionHeader: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Text("Store")
+        HStack(spacing: 4) {
+            Text(model.storeList.stores.count > 1 ? model.currentStore.name : "Store")
+                .lineLimit(1)
+            Menu {
+                StoreSwitcherItems(model: model)
+            } label: {
+                Image(systemName: "chevron.up.chevron.down")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Switch store")
+            .accessibilityLabel("Switch store")
+        }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .dropTarget(folder: "")
