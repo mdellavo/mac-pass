@@ -178,6 +178,18 @@ keys and the store), and shows a command to copy for anything that's missing.
 The app uses `$PASSWORD_STORE_DIR` or `~/.password-store`. You can choose another store in
 **Settings → General**.
 
+### No store yet?
+
+**Pass for macOS → Create or Clone a Store…** (also offered when no store is found) sets one up:
+
+- **Create a New Store** runs `pass init` for the keys you tick (any secret key in your keyring that
+  can encrypt) and, unless you turn it off, `pass git init` so every change is committed.
+- **Clone from Git** runs `git clone` from an SSH or https address, or a folder on this Mac. Git can't
+  ask for a password here, so load your SSH key into ssh-agent or the keychain, or use a credential
+  helper. You need one of the secret keys the store is encrypted for to read it.
+
+Either way, the app switches to the new store; any other store stays where it was.
+
 ## Entry format
 
 Entries are ordinary `pass` files. Pass for macOS reads these conventions:

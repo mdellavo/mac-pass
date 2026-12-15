@@ -234,6 +234,8 @@ final class AppModel {
         didSet { if !showRemoteChanges { remoteChanges = nil; remoteChangesProblem = nil } }
     }
     private(set) var remoteChanges: GitInfo.PendingChanges?
+    /// The New or Clone Store sheet.
+    var showStoreSetup = false
     /// Why the sheet's fetch failed; the lists then show the last fetch.
     private(set) var remoteChangesProblem: String?
     private(set) var isFetchingRemoteChanges = false
@@ -2107,4 +2109,45 @@ extension AppModel {
 
     /// Forgets the pending force push (the remote keeps the old history).
     func discardPendingForcePush() { setPendingForcePush(nil) }
+}
+
+// MARK: - Setting up a store
+
+extension AppModel {
+    /// Creates a store with `pass init` (and `pass git init`), then switches to it.
+    func createStore(at url: URL, keys: [String], git: Bool) async throws -> StoreSetup.Outcome {
+        let configuration = configuration
+        let outcome = try await perform("Creating the store…") {
+            try await StoreSetup.create(at: url, keys: keys, git: git, configuration: configuration)
+        }
+        useStore(at: url)
+        return outcome
+    }
+
+    /// Clones a store with `git clone`, then switches to it. Only git runs: nothing is decrypted.
+    func cloneStore(from remote: String, to url: URL) async throws -> StoreSetup.Outcome {
+        let configuration = configuration
+        let outcome = try await perform("Cloning the store…") {
+            try await StoreSetup.clone(remote, to: url, configuration: configuration)
+        }
+        useStore(at: url)
+        return outcome
+    }
+
+    /// Points the app at a store: the default location clears the setting, as pass would find it anyway.
+    func useStore(at url: URL) {
+        if url.standardizedFileURL.path == PassConfiguration.defaultStoreURL().standardizedFileURL.path {
+            UserDefaults.standard.removeObject(forKey: SettingsKey.storePath)
+        } else {
+            UserDefaults.standard.set(url.path, forKey: SettingsKey.storePath)
+        }
+        applySettings()
+    }
+
+    /// Where a new store goes by default: pass's own location, unless something is already there.
+    var suggestedNewStoreURL: URL {
+        let url = PassConfiguration.defaultStoreURL()
+        let isFree = (try? StoreSetup.checkDestination(url)) != nil // nil: it threw, so something is there
+        return isFree ? url : url.deletingLastPathComponent().appendingPathComponent(".password-store-new", isDirectory: true)
+    }
 }

@@ -164,3 +164,42 @@ import Testing
         #expect(DeletedEntries.restorePath(for: entry, in: root) == "web/github restored 2")
     }
 }
+
+@Suite struct StoreSetupTests {
+    @Test func listsKeysThatCanEncrypt() {
+        let listing = """
+            sec:u:255:22:AAAA1111AAAA1111:1700000000:::u:::scESC:::+:::ed25519:::0:
+            fpr:::::::::0123456789ABCDEF0123456789ABCDEFAAAA1111:
+            grp:::::::::ABC:
+            uid:u::::1700000000::HASH::Alex Devlin <alex@example.com>::::::::::0:
+            uid:r::::1700000000::HASH::Old Name <old@example.com>::::::::::0:
+            uid:u::::1700000000::HASH::Colon\\x3a Name::::::::::0:
+            ssb:u:255:18:BBBB2222BBBB2222:1700000000::::::e:::+:::cv25519::
+            fpr:::::::::FEDCBA9876543210FEDCBA9876543210BBBB2222:
+            sec:e:255:22:CCCC3333CCCC3333:1600000000:1650000000::u:::scESC:::+:::ed25519:::0:
+            fpr:::::::::1111111111111111111111111111111111111111:
+            uid:e::::1600000000::HASH::Expired <x@example.com>::::::::::0:
+            sec:u:255:22:DDDD4444DDDD4444:1700000000:::u:::scSC:::+:::ed25519:::0:
+            fpr:::::::::2222222222222222222222222222222222222222:
+            uid:u::::1700000000::HASH::Signing Only <s@example.com>::::::::::0:
+            """
+        let keys = StoreSetup.parseSecretKeys(listing)
+        #expect(keys.map(\.fingerprint) == ["0123456789ABCDEF0123456789ABCDEFAAAA1111"]) // not expired or sign-only
+        #expect(keys.first?.userIDs == ["Alex Devlin <alex@example.com>", "Colon: Name"])
+        #expect(keys.first?.shortID == "0123456789ABCDEF0123456789ABCDEFAAAA1111".suffix(16).description)
+    }
+
+    @Test func checksRemoteAddresses() throws {
+        for good in ["git@github.com:me/pass.git", "https://github.com/me/pass.git", "ssh://git@host:22/pass.git",
+                     "/Users/me/pass.git", "file:///Users/me/pass.git", "https://token@github.com/me/pass.git"] {
+            #expect(try StoreSetup.validateRemote(" \(good) ") == good)
+        }
+        #expect(throws: StoreSetup.SetupError.passwordInRemote) {
+            try StoreSetup.validateRemote("https://me:hunter2@github.com/me/pass.git")
+        }
+        for bad in ["", "--upload-pack=touch /tmp/x", "ext::sh -c touch% /tmp/x", "fd::17", "a b", "ftp://host/pass.git",
+                    "https://host/x\nother"] {
+            #expect(throws: StoreSetup.SetupError.self, "\(bad)") { try StoreSetup.validateRemote(bad) }
+        }
+    }
+}

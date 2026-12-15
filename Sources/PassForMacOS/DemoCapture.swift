@@ -867,6 +867,9 @@ final class DemoDirector {
         check("sync reported no error", model.actionError == nil)
 
         // Sync at launch: off by default; when on, pushes quietly, and failures don't raise an alert.
+        // Let the sync's own reload finish first, or its older git status can land after this check's.
+        _ = await waitFor { !self.model.isScanning && self.model.storeActivity == nil }
+        await pause(0.5)
         _ = await gitOutput(["commit", "--quiet", "--allow-empty", "-m", "Edit check: sync at launch"])
         await model.syncOnLaunch()
         await model.refreshGitState()
@@ -916,6 +919,55 @@ final class DemoDirector {
         } else {
             check("demo store has Work/gitlab", false)
         }
+
+        // Set up a store: create one, clone one, then switch back to the demo store.
+        let demoStorePath = UserDefaults.standard.string(forKey: SettingsKey.storePath)
+        let setupRoot = store.deletingLastPathComponent()
+        model.showStoreSetup = true
+        _ = await waitFor { self.window?.attachedSheet != nil }
+        await pause(1.0)
+        if let sheet = window?.attachedSheet { save(sheet, "store-setup") }
+        model.showStoreSetup = false
+        _ = await waitFor { self.window?.attachedSheet == nil }
+        let keys = await StoreSetup.secretKeys(configuration: model.configuration)
+        check("setup lists the demo key", keys.count == 1)
+        let createdStore = setupRoot.appendingPathComponent("created-store", isDirectory: true)
+        do {
+            let outcome = try await model.createStore(at: createdStore, keys: keys.map(\.fingerprint), git: true)
+            check("creates a store and switches to it", await waitFor {
+                self.model.configuration.storeURL.path == createdStore.path && self.model.snapshot?.entries.isEmpty == true
+                    && self.model.storeError == nil
+            })
+            check("the new store tracks changes with git", await waitFor { self.model.isGitRepository } && outcome.warnings.isEmpty)
+        } catch {
+            print("      \(error.localizedDescription)")
+            check("creates a store and switches to it", false)
+        }
+        do {
+            _ = try await model.createStore(at: createdStore, keys: keys.map(\.fingerprint), git: false)
+            check("refuses to create over a store", false)
+        } catch {
+            check("refuses to create over a store", error is StoreSetup.SetupError)
+        }
+        let cloned = setupRoot.appendingPathComponent("cloned-store", isDirectory: true)
+        let remotePath = setupRoot.appendingPathComponent("remote.git").path
+        do {
+            _ = try await model.cloneStore(from: remotePath, to: cloned)
+            check("clones a store and switches to it", await waitFor {
+                self.model.configuration.storeURL.path == cloned.path && (self.model.snapshot?.entries.count ?? 0) > 5
+            })
+            check("the clone tracks its remote", await waitFor { self.model.gitStatus?.ahead == 0 })
+        } catch {
+            print("      \(error.localizedDescription)")
+            check("clones a store and switches to it", false)
+        }
+        if let demoStorePath {
+            UserDefaults.standard.set(demoStorePath, forKey: SettingsKey.storePath)
+        } else {
+            UserDefaults.standard.removeObject(forKey: SettingsKey.storePath) // PASSWORD_STORE_DIR again
+        }
+        model.applySettings()
+        check("switches back to the demo store", await waitFor { self.model.configuration.storeURL.path == store.path && self.model.snapshot != nil })
 
         // The app icon is in the bundle.
         check("app icon is bundled", Bundle.main.infoDictionary?["CFBundleIconFile"] as? String == "AppIcon"

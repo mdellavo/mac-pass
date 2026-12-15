@@ -592,6 +592,72 @@ struct IntegrationTests {
         await #expect(throws: PassError.self) { try await editor.restore(oldest, over: "web/missing") }
     }
 
+    /// A new store from the app: pass init for a key from the keyring, then pass git init.
+    @Test func createsAStore() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        let keys = await StoreSetup.secretKeys(configuration: sandbox.config)
+        #expect(keys.map(\.name) == ["Pass for macOS Test <test@pass-macos.invalid>"])
+        let key = try #require(keys.first)
+
+        let url = sandbox.root.appendingPathComponent("new", isDirectory: true)
+        let outcome = try await StoreSetup.create(at: url, keys: [key.fingerprint], git: true, configuration: sandbox.config)
+        let gpgID = try String(contentsOf: url.appendingPathComponent(".gpg-id"), encoding: .utf8)
+        #expect(gpgID.trimmingCharacters(in: .whitespacesAndNewlines) == key.fingerprint)
+        #expect(FileManager.default.fileExists(atPath: url.appendingPathComponent(".git").path))
+        var config = sandbox.config
+        config.storeURL = url
+        if outcome.warnings.isEmpty { // git knows who you are: the first commit was made
+            let status = await GitInfo.status(configuration: config)
+            #expect(status?.lastCommitDate != nil && status?.changes == 0)
+        }
+
+        // The store works: write and read an entry.
+        let editor = StoreEditor(configuration: config, trash: { _ in Issue.record("tried to use the real Trash") })
+        try await editor.insert("web/site", text: "pw\n", replacing: false)
+        let data = try await GPGDecryptor(configuration: config).decrypt(entry: "web/site")
+        #expect(String(decoding: data, as: UTF8.self) == "pw\n")
+
+        // Never over something that's there.
+        await #expect(throws: StoreSetup.SetupError.self) {
+            try await StoreSetup.create(at: url, keys: [key.fingerprint], git: false, configuration: sandbox.config)
+        }
+        await #expect(throws: StoreSetup.SetupError.noKeysChosen) {
+            try await StoreSetup.create(at: sandbox.root.appendingPathComponent("other"), keys: ["--help"], git: false,
+                                        configuration: sandbox.config)
+        }
+    }
+
+    /// Cloning: the entries arrive and decrypt; a failed clone leaves nothing behind.
+    @Test func clonesAStore() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        try await sandbox.pass(["git", "init"])
+        for (key, value) in [("user.name", "Tester"), ("user.email", "tester@pass-macos.invalid"), ("commit.gpgsign", "false")] {
+            try await sandbox.pass(["git", "config", key, value])
+        }
+        try await sandbox.insert("web/site", "cloned\n")
+
+        let url = sandbox.root.appendingPathComponent("clone", isDirectory: true)
+        let outcome = try await StoreSetup.clone(sandbox.config.storeURL.path, to: url, configuration: sandbox.config)
+        #expect(outcome.warnings.isEmpty)
+        var config = sandbox.config
+        config.storeURL = url
+        let data = try await GPGDecryptor(configuration: config).decrypt(entry: "web/site")
+        #expect(String(decoding: data, as: UTF8.self) == "cloned\n")
+        #expect((await GitInfo.status(configuration: config))?.ahead == 0) // tracks the remote
+
+        await #expect(throws: StoreSetup.SetupError.self) {
+            try await StoreSetup.clone(sandbox.config.storeURL.path, to: url, configuration: sandbox.config)
+        }
+        let missing = sandbox.root.appendingPathComponent("missing", isDirectory: true)
+        await #expect(throws: (any Error).self) {
+            try await StoreSetup.clone(sandbox.root.appendingPathComponent("no-such-repo").path, to: missing,
+                                       configuration: sandbox.config)
+        }
+        #expect(!FileManager.default.fileExists(atPath: missing.path))
+    }
+
     @Test func deletesToTrashWithoutGit() async throws {
         let sandbox = try await TestSandbox.make()
         defer { sandbox.tearDown() }

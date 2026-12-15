@@ -241,8 +241,16 @@ public struct GitSync: Sendable {
         return SyncResult(pulled: behind, pushed: ahead)
     }
 
+    /// Clones `remote` into the configuration's store folder (see `StoreSetup.clone`). Remote
+    /// helpers such as `ext::` are refused here too.
+    func clone(_ remote: String) async throws {
+        let destination = configuration.storeURL
+        _ = try await run(["-c", "protocol.ext.allow=never", "clone", "--quiet", "--", remote, destination.path],
+                          network: true, directory: destination.deletingLastPathComponent())
+    }
+
     func run(_ arguments: [String], network: Bool, input: Data? = nil,
-             environment extra: [String: String] = [:]) async throws -> Data {
+             environment extra: [String: String] = [:], directory: URL? = nil) async throws -> Data {
         guard let git = configuration.tools.git else { throw PassError.toolMissing("git") }
         var env = configuration.processEnvironment().merging(extra) { _, new in new }
         env["GIT_TERMINAL_PROMPT"] = "0"
@@ -251,7 +259,7 @@ public struct GitSync: Sendable {
         env.removeValue(forKey: "GIT_ASKPASS")
         env.removeValue(forKey: "SSH_ASKPASS")
         if env["GIT_SSH_COMMAND"] == nil { env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes" }
-        let arguments = ["-C", configuration.storeURL.path] + arguments
+        let arguments = ["-C", (directory ?? configuration.storeURL).path] + arguments
         let environment = env
 
         let result: ProcessResult

@@ -47,7 +47,7 @@ Items ticked below shipped since this list was first written; `CHANGELOG.md` say
   - Check `.gpg-id.sig` and warn if the signature is missing or invalid. A tampered `.gpg-id` can add
     an attacker's key to future encryptions.
   - Offer to sign after editing recipients.
-- [ ] **Later: Create a new store** (`pass init`) or **clone one from a git remote** (`git clone` into
+- [x] **Create a new store** (`pass init`) or **clone one from a git remote** (`git clone` into
       `PASSWORD_STORE_DIR`), from the setup screen. Today a new user must do this in Terminal first.
 - [ ] **Later: Set up a git remote and push for the first time** (`pass git remote add`,
       `push -u`). Today "no upstream" sends you to Terminal.

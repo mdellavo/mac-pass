@@ -242,6 +242,9 @@ public struct StoreEditor: Sendable {
         return configuration.storeURL.appendingPathComponent(path, isDirectory: true)
     }
 
+    /// `pass` with these arguments, for `StoreSetup` (init, git init).
+    func runPass(_ arguments: [String]) async throws { try await pass(arguments) }
+
     private func pass(_ arguments: [String], input: Data? = nil) async throws {
         guard let pass = configuration.tools.pass else { throw PassError.toolMissing("pass") }
         var env = configuration.processEnvironment()

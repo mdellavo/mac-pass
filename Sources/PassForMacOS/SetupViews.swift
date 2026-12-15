@@ -20,6 +20,16 @@ struct DiagnosticsView: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
+                        if check.id == "store", check.status != .ok {
+                            Button("Create or Clone a Store…") {
+                                dismiss()
+                                // One sheet at a time: open the setup once this one has gone.
+                                Task {
+                                    try? await Task.sleep(for: .milliseconds(400))
+                                    model.showStoreSetup = true
+                                }
+                            }
+                        }
                         if let fix = check.fixCommand {
                             HStack {
                                 Text(fix)
@@ -284,6 +294,10 @@ struct GeneralSettingsView: View {
                 }
                 Text("Leave empty to use $PASSWORD_STORE_DIR or ~/.password-store.")
                     .font(.caption).foregroundStyle(.secondary)
+                Button("Create or Clone a Store…") {
+                    model.showMainWindow()
+                    model.showStoreSetup = true
+                }
             }
             Section("Tools") {
                 Picker("Decrypt using", selection: $backend) {

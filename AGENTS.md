@@ -121,6 +121,11 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - **Field types** (`EntryParser.kind`, `PassEntry.Field.phoneURL`, `emailURL`, `mapsURL`, `digitsOnly`): links are
   built only from fields already shown, never from secrets. `mailto:` accepts one plain address (no `?`, `&`
   or `%`, so no added recipients or body), `tel:` only a number. Copy Without Spaces is a sensitive copy.
+- **Store setup** (`StoreSetup`, `StoreSetupSheet`): new stores go through `pass init -- <fingerprints>` and
+  `pass git init`; clones through `GitSync.clone` (`-c protocol.ext.allow=never`, `--` before the address, a
+  timeout, and nothing left behind on failure). `StoreSetup.validateRemote` refuses options, `transport::`
+  helpers, spaces and passwords in the address. Destinations must be new or empty. Afterwards `useStore`
+  points the setting at it (cleared for pass's default location).
 - **Binary entries are previewed from memory** (`BinaryContent`, `BinaryEntryView`) behind a reveal key.
   Never write them to a temporary file, Quick Look included.
 - **Nothing decrypts while `AppModel.isLocked`.** With `unlockWithTouchID` on (the default) the app starts

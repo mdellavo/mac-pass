@@ -10,6 +10,10 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
 - **Sync at launch** (Settings ▸ General ▸ Git, off by default): pulls, then pushes, in the
   background when the app opens. If it fails (offline, or both sides changed), a line under the
   tree says so instead of an alert.
+- **Create or clone a store** (Pass for macOS menu, Settings, the setup check, or the empty sidebar):
+  create one with `pass init` for keys you pick from your keyring, tracked with `pass git init`, or
+  clone one with `git clone`. Then the app switches to it. Remote addresses holding a password are
+  refused; use an SSH key or a credential helper.
 - **Field types in the viewer**: email fields open Mail, phone fields have a Call button, address
   fields open in Maps, and secret numbers written in groups (card and account numbers) have a second
   copy button that leaves out the spaces. Card expiry dates (`08/27`, `08/2027`) count as expiry

@@ -23,6 +23,8 @@ struct PassForMacOSApp: App {
         .commands {
             CommandGroup(after: .appInfo) {
                 Button("Check Setup…") { model.showDiagnostics = true }
+                Button("Create or Clone a Store…") { model.showStoreSetup = true }
+                    .disabled(model.storeActivity != nil)
             }
             CommandGroup(after: .windowArrangement) {
                 Button("Quick Access") { model.showQuickAccess() }

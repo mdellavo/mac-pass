@@ -56,6 +56,9 @@ struct ContentView: View {
         .sheet(isPresented: $model.showDiagnostics) {
             DiagnosticsView()
         }
+        .sheet(isPresented: $model.showStoreSetup) {
+            StoreSetupSheet()
+        }
         .sheet(isPresented: $model.showRemoteChanges) {
             RemoteChangesSheet()
         }
@@ -106,6 +109,8 @@ struct SidebarView: View {
                 } description: {
                     Text(error)
                 } actions: {
+                    Button("Create or Clone a Store…") { model.showStoreSetup = true }
+                        .buttonStyle(.borderedProminent)
                     SettingsLink { Text("Choose Store…") }
                 }
             } else if !model.searchText.isEmpty {
