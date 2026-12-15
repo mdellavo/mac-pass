@@ -69,6 +69,10 @@ and your phone app keep working alongside it.
   entries each one adds, changes, renames or deletes, by name only. Commit, fetch, pull and push are there too,
   in the Git menu and the button's menu, with
   marks in the tree for entries that are new, changed, not pushed or in conflict
+- **Who can read a folder**: Change… next to "Encrypted for" (or Who Can Read… in the tree's context
+  menu) lists the keys in your keyring. Tick the people who should read that folder, or the whole
+  store, and pass re-encrypts its entries (`pass init -p`) and commits, with a progress bar. It warns
+  before you leave out your own key, and about keys gpg won't use until you've signed them.
 - **Several stores**, for example personal and team: switch from the menu above the tree or with
   File ▸ Switch Store (⌃⌘1 to ⌃⌘9). Each keeps its own favorites and recents. Add, rename, reorder
   and remove them in Settings ▸ General; removing only takes a store off the list.

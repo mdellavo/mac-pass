@@ -508,6 +508,7 @@ struct ClipboardBanner: View {
 // MARK: - Folder
 
 struct FolderView: View {
+    @Environment(AppModel.self) private var model
     let node: StoreNode
     let recipients: GPGIDFile?
 
@@ -524,7 +525,12 @@ struct FolderView: View {
                     Text("No .gpg-id found").foregroundStyle(.secondary)
                 }
             } header: {
-                Text("Encrypted for")
+                HStack {
+                    Text("Encrypted for")
+                    Spacer()
+                    Button("Change…") { model.recipientsRequest = RecipientsRequest(folder: node.path) }
+                        .disabled(!model.canChangeRecipients)
+                }
             } footer: {
                 if let recipients {
                     Text(recipients.folderPath.isEmpty ? "From .gpg-id at the top of the store"

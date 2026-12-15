@@ -242,6 +242,24 @@ public struct StoreEditor: Sendable {
         return configuration.storeURL.appendingPathComponent(path, isDirectory: true)
     }
 
+    /// Sets who a folder's entries are encrypted for with `pass init -p folder`, which writes its
+    /// `.gpg-id`, re-encrypts every entry below it (except subfolders with their own `.gpg-id`)
+    /// and commits. `""` is the store's top level. An empty list removes a subfolder's own
+    /// `.gpg-id`, so it uses its parent's keys again. gpg decrypts and encrypts inside pass:
+    /// nothing decrypted reaches the app.
+    public func setRecipients(_ recipients: [String], forFolder folder: String) async throws {
+        guard recipients.allSatisfy(Recipients.isValidRecipient) else {
+            throw StoreEditError.failed("A key can’t start with “-” or contain spaces.")
+        }
+        if !folder.isEmpty {
+            _ = try folderURL(folder) // rejects "..", absolute and empty components
+        } else if recipients.isEmpty {
+            throw StoreEditError.failed("The top of the store needs at least one key.")
+        }
+        let path = folder.isEmpty ? [] : ["--path=" + folder]
+        try await pass(["init"] + path + ["--"] + (recipients.isEmpty ? [""] : recipients))
+    }
+
     /// `pass` with these arguments, for `StoreSetup` (init, git init).
     func runPass(_ arguments: [String]) async throws { try await pass(arguments) }
 

@@ -658,6 +658,56 @@ struct IntegrationTests {
         #expect(!FileManager.default.fileExists(atPath: missing.path))
     }
 
+    /// pass init -p: a folder gets its own keys, every entry in it is re-encrypted for them and
+    /// committed; an empty list hands the folder back to its parent's keys.
+    @Test func changesWhoCanReadAFolder() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        try await sandbox.pass(["git", "init"])
+        for (key, value) in [("user.name", "Tester"), ("user.email", "tester@pass-macos.invalid"), ("commit.gpgsign", "false")] {
+            try await sandbox.pass(["git", "config", key, value])
+        }
+        try await sandbox.gpg(["--batch", "--pinentry-mode", "loopback", "--passphrase", "",
+                               "--quick-gen-key", "Teammate <mate@pass-macos.invalid>", "default", "default", "never"])
+        try await sandbox.insert("team/vpn", "shared\n")
+        try await sandbox.insert("team/sub/own", "own\n")
+        try await sandbox.insert("mine", "solo\n")
+        let config = sandbox.config
+        let keys = await Recipients.publicKeys(configuration: config)
+        #expect(keys.count == 2 && keys.allSatisfy { $0.isYours && $0.isTrusted && $0.isUsable })
+        let me = try #require(keys.first { $0.name.contains("Test") })
+        let mate = try #require(keys.first { $0.name.contains("Teammate") })
+        #expect(Recipients.key(for: "mate@pass-macos.invalid", in: keys) == mate)
+        #expect(Recipients.key(for: "0x" + me.shortID.lowercased(), in: keys) == me)
+
+        func packets(_ entry: String) async throws -> Int {
+            let file = try StorePaths.fileURL(forEntry: entry, in: config.storeURL)
+            let result = try await sandbox.gpg(["--batch", "--list-packets", file.path])
+            return result.stdoutText.components(separatedBy: ":pubkey enc packet:").count - 1
+        }
+        // team/sub keeps its own keys, so it isn't touched.
+        let editor = StoreEditor(configuration: config, trash: { _ in Issue.record("tried to use the real Trash") })
+        try await editor.setRecipients([me.fingerprint], forFolder: "team/sub")
+        #expect(Recipients.entryFiles(inFolder: "team", storeRoot: config.storeURL).map(\.lastPathComponent) == ["vpn.gpg"])
+
+        try await editor.setRecipients([me.fingerprint, mate.fingerprint], forFolder: "team")
+        #expect(StorePaths.recipients(forFolder: "team", in: config.storeURL)?.recipients == [me.fingerprint, mate.fingerprint])
+        #expect(try await packets("team/vpn") == 2)
+        #expect(try await packets("team/sub/own") == 1)
+        #expect(try await packets("mine") == 1)
+        let data = try await GPGDecryptor(configuration: config).decrypt(entry: "team/vpn")
+        #expect(String(decoding: data, as: UTF8.self) == "shared\n")
+        #expect((await GitInfo.status(configuration: config))?.changes == 0) // committed
+
+        try await editor.setRecipients([], forFolder: "team")
+        #expect(StorePaths.recipients(forFolder: "team", in: config.storeURL)?.folderPath == "")
+        #expect(try await packets("team/vpn") == 1)
+
+        await #expect(throws: StoreEditError.self) { try await editor.setRecipients([], forFolder: "") }
+        await #expect(throws: StoreEditError.self) { try await editor.setRecipients(["--yes"], forFolder: "team") }
+        await #expect(throws: (any Error).self) { try await editor.setRecipients([me.fingerprint], forFolder: "../x") }
+    }
+
     @Test func deletesToTrashWithoutGit() async throws {
         let sandbox = try await TestSandbox.make()
         defer { sandbox.tearDown() }

@@ -56,6 +56,9 @@ struct ContentView: View {
         .sheet(isPresented: $model.showDiagnostics) {
             DiagnosticsView()
         }
+        .sheet(item: $model.recipientsRequest) { request in
+            RecipientsSheet(folder: request.folder)
+        }
         .sheet(isPresented: $model.showStoreSetup) {
             StoreSetupSheet()
         }
@@ -234,6 +237,10 @@ struct EntryContextMenu: ViewModifier {
             Button("Show in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([model.fileURL(for: node)])
             }
+            Button("Who Can Read…") {
+                model.recipientsRequest = RecipientsRequest(folder: node.kind == .folder ? node.path : node.parentPath)
+            }
+            .disabled(!model.canChangeRecipients)
             Divider()
             Group {
                 Button("New Entry…") { model.newEntry(in: node.kind == .folder ? node.path : node.parentPath) }
@@ -322,6 +329,9 @@ struct StoreSectionHeader: View {
                     .disabled(!model.canEditStore)
                 Button("New Folder…") { model.editRequest = .newFolder(parent: "") }
                     .disabled(!model.canEditStore)
+                Divider()
+                Button("Who Can Read the Store…") { model.recipientsRequest = RecipientsRequest(folder: "") }
+                    .disabled(!model.canChangeRecipients)
             }
     }
 }

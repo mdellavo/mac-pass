@@ -10,6 +10,10 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
 - **Sync at launch** (Settings ▸ General ▸ Git, off by default): pulls, then pushes, in the
   background when the app opens. If it fails (offline, or both sides changed), a line under the
   tree says so instead of an alert.
+- **Who Can Read** a folder or the whole store (Change… next to "Encrypted for", or the tree's context
+  menu): tick keys from your keyring, and pass re-encrypts every entry there (`pass init -p`) and
+  commits, with a progress bar. Warns before you leave out all of your own keys, about keys gpg won't
+  encrypt to until you trust them, and about keys missing from your keyring. Asks for Touch ID first.
 - **Several stores**: a switcher above the tree and File ▸ Switch Store (⌃⌘1 to ⌃⌘9), with a list
   in Settings ▸ General to add, rename, reorder and remove stores (removing never touches the
   folder). Each store keeps its own favorites and recents. Switching drops everything decrypted

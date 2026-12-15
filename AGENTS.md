@@ -121,6 +121,10 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
 - **Field types** (`EntryParser.kind`, `PassEntry.Field.phoneURL`, `emailURL`, `mapsURL`, `digitsOnly`): links are
   built only from fields already shown, never from secrets. `mailto:` accepts one plain address (no `?`, `&`
   or `%`, so no added recipients or body), `tel:` only a number. Copy Without Spaces is a sensitive copy.
+- **Who can read a folder** (`Recipients`, `StoreEditor.setRecipients`, `AppModel.changeRecipients`,
+  `RecipientsSheet`): `pass init --path=<folder> -- <keys>` (an empty list hands a subfolder back to its parent's
+  keys), after `authenticate`. pass decrypts and re-encrypts inside its own process; the app only counts rewritten
+  files for progress and accepts the open entry's new `FileStamp`, since its contents didn't change.
 - **Several stores** (`StoreList`, `AppModel.switchStore`, `storeDidSwitch`): the list holds names and paths
   only, in UserDefaults; `""` is pass's default store. Favorites and recents use `StoreList.scopedKey` (the
   default store keeps the plain keys). Every store change, from the switcher, Settings or setup, goes through

@@ -196,9 +196,16 @@ struct EntryDetailsSection: View {
             }
             if let recipients = metadata.recipients {
                 LabeledContent("Encrypted for") {
-                    Text(recipients.recipients.joined(separator: "\n"))
-                        .multilineTextAlignment(.trailing)
-                        .textSelection(.enabled)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(recipients.recipients.joined(separator: "\n"))
+                            .multilineTextAlignment(.trailing)
+                            .textSelection(.enabled)
+                        Button("Change…") {
+                            model.recipientsRequest = RecipientsRequest(folder: (metadata.path as NSString).deletingLastPathComponent)
+                        }
+                        .disabled(!model.canChangeRecipients)
+                        .help("Change who can read the entries in this folder")
+                    }
                 }
             }
         }

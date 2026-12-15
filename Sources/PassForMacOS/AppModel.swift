@@ -246,6 +246,10 @@ final class AppModel {
     private(set) var remoteChanges: GitInfo.PendingChanges?
     /// The New or Clone Store sheet.
     var showStoreSetup = false
+    /// The folder whose keys the Who Can Read sheet is changing (`""` for the whole store).
+    var recipientsRequest: RecipientsRequest?
+    /// Entries re-encrypted so far, while `pass init -p` runs.
+    private(set) var reencryptProgress: (done: Int, total: Int)?
     /// Why the sheet's fetch failed; the lists then show the last fetch.
     private(set) var remoteChangesProblem: String?
     private(set) var isFetchingRemoteChanges = false
@@ -2267,5 +2271,58 @@ extension AppModel {
         searchText = ""
         favorites = UserDefaults.standard.stringArray(forKey: Self.storeKey(SettingsKey.favorites)) ?? []
         recents = UserDefaults.standard.stringArray(forKey: Self.storeKey(SettingsKey.recents)) ?? []
+    }
+}
+
+// MARK: - Who can read a folder
+
+struct RecipientsRequest: Identifiable {
+    /// `""` is the store's top level.
+    let folder: String
+    var id: String { folder }
+}
+
+extension AppModel {
+    var canChangeRecipients: Bool { canEditStore && configuration.tools.pass != nil && configuration.tools.gpg != nil }
+
+    func entriesToReencrypt(inFolder folder: String) -> Int {
+        Recipients.entryFiles(inFolder: folder, storeRoot: configuration.storeURL).count
+    }
+
+    /// Changes who a folder's entries are encrypted for with `pass init -p`, after Touch ID (or the
+    /// login password): adding a key lets its owner read every entry there. pass decrypts and
+    /// re-encrypts each entry itself (gpg may ask for the passphrase); nothing decrypted reaches
+    /// the app. Progress is counted from the files pass rewrites.
+    func changeRecipients(ofFolder folder: String, to recipients: [String]) async throws {
+        let place = folder.isEmpty ? "the whole store" : "“\(folder)”"
+        if isLocked || unlockRequiresAuthentication {
+            guard await authenticate(reason: "change who can read \(place)") else { throw CancellationError() }
+        }
+        let files = Recipients.entryFiles(inFolder: folder, storeRoot: configuration.storeURL)
+        let start = Date()
+        reencryptProgress = (0, files.count)
+        let poll = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(300))
+                let done = Recipients.rewritten(files, since: start)
+                self?.reencryptProgress = (min(done, files.count), files.count)
+            }
+        }
+        defer {
+            poll.cancel()
+            reencryptProgress = nil
+        }
+        let configuration = configuration
+        try await perform("Re-encrypting \(place)…") {
+            try await StoreEditor(configuration: configuration).setRecipients(recipients, forFolder: folder)
+        }
+        // The open entry was rewritten by us with the same contents: not a change to warn about.
+        if let node = openNode, let file = try? StorePaths.fileURL(forEntry: node.path, in: configuration.storeURL) {
+            openEntryStamp = FileStamp.read(file)
+            entryChangedOnDisk = false
+        }
+        await reloadStore()
+        if let node = openNode { await loadMetadata(for: node) }
+        storeChanged()
     }
 }

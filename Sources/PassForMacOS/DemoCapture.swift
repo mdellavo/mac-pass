@@ -921,6 +921,57 @@ final class DemoDirector {
             check("demo store has Work/gitlab", false)
         }
 
+        // Who can read a folder: share Work with a teammate's key, then hand it back to the store's keys.
+        if let gpg = model.configuration.tools.gpg {
+            _ = try? await ProcessRunner.run(gpg, arguments: ["--batch", "--pinentry-mode", "loopback", "--passphrase", "",
+                                                             "--quick-gen-key", "Teammate <mate@example.com>", "default", "default", "never"],
+                                             environment: model.configuration.processEnvironment())
+        }
+        // A teammate's key is public only: drop its secret half, as if it had been imported.
+        if let gpg = model.configuration.tools.gpg,
+           let mate = await Recipients.publicKeys(configuration: model.configuration).first(where: { $0.name.contains("Teammate") }) {
+            _ = try? await ProcessRunner.run(gpg, arguments: ["--batch", "--yes", "--delete-secret-keys", mate.fingerprint],
+                                             environment: model.configuration.processEnvironment())
+        }
+        let publicKeys = await Recipients.publicKeys(configuration: model.configuration)
+        check("the teammate's key isn't yours", publicKeys.first { $0.name.contains("Teammate") }?.isYours == false
+              && publicKeys.first { $0.name.contains("Demo") }?.isYours == true)
+        if let mine = publicKeys.first(where: { $0.name.contains("Demo") }), let mate = publicKeys.first(where: { $0.name.contains("Teammate") }) {
+            await open("Work/aws-console")
+            let before = await decrypted("Work/aws-console")
+            model.recipientsRequest = RecipientsRequest(folder: "Work")
+            _ = await waitFor { self.window?.attachedSheet != nil }
+            await pause(1.0)
+            if let sheet = window?.attachedSheet { save(sheet, "recipients") }
+            model.recipientsRequest = nil
+            _ = await waitFor { self.window?.attachedSheet == nil }
+            let total = model.entriesToReencrypt(inFolder: "Work")
+            model.demoAuthenticator = { _ in true }
+            var sawProgress = false
+            let watcher = Task { @MainActor in
+                while !Task.isCancelled {
+                    if let progress = self.model.reencryptProgress, progress.total == total { sawProgress = true }
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            }
+            await attempt("share Work with a teammate") {
+                try await self.model.changeRecipients(ofFolder: "Work", to: [mine.fingerprint, mate.fingerprint])
+            }
+            watcher.cancel()
+            check("Work has its own keys", StorePaths.recipients(forFolder: "Work", in: store)?.recipients == [mine.fingerprint, mate.fingerprint])
+            check("re-encryption showed progress", sawProgress && model.reencryptProgress == nil)
+            check("entries still read the same", await decrypted("Work/aws-console") == before)
+            check("pass committed the re-encryption", await lastSubject().hasPrefix("Reencrypt password store using new GPG id"))
+            await pause(1.5)
+            check("the open entry isn't flagged as changed", !model.entryChangedOnDisk && model.currentEntry != nil)
+            check("details show the new keys", await waitFor { self.model.entryMetadata?.recipients?.folderPath == "Work" })
+            await attempt("hand Work back to the store's keys") { try await self.model.changeRecipients(ofFolder: "Work", to: []) }
+            check("Work uses the store's keys again", StorePaths.recipients(forFolder: "Work", in: store)?.folderPath == "")
+            model.demoAuthenticator = nil
+        } else {
+            check("demo keyring has both keys", false)
+        }
+
         // Set up a store: create one, clone one, then switch back to the demo store.
         let demoStorePath = UserDefaults.standard.string(forKey: SettingsKey.storePath)
         if !model.isFavorite("Work/aws-console") { model.toggleFavorite("Work/aws-console") }

@@ -175,7 +175,7 @@ import Testing
             uid:r::::1700000000::HASH::Old Name <old@example.com>::::::::::0:
             uid:u::::1700000000::HASH::Colon\\x3a Name::::::::::0:
             ssb:u:255:18:BBBB2222BBBB2222:1700000000::::::e:::+:::cv25519::
-            fpr:::::::::FEDCBA9876543210FEDCBA9876543210BBBB2222:
+            fpr:::::::::FEDCBA9876543210FEDCBA98BBBB2222BBBB2222:
             sec:e:255:22:CCCC3333CCCC3333:1600000000:1650000000::u:::scESC:::+:::ed25519:::0:
             fpr:::::::::1111111111111111111111111111111111111111:
             uid:e::::1600000000::HASH::Expired <x@example.com>::::::::::0:
@@ -245,5 +245,42 @@ import Testing
         list.add(path: "/x/team", name: "Team", defaultStore: defaultStore)
         let decoded = try JSONDecoder().decode(StoreList.self, from: JSONEncoder().encode(list))
         #expect(decoded == list)
+    }
+}
+
+@Suite struct RecipientsTests {
+    @Test func parsesPublicKeys() {
+        let listing = """
+            tru::1:1700000000:0:3:1:5
+            pub:u:255:22:AAAA1111AAAA1111:1700000000:::u:::scESC::::::23::0:
+            fpr:::::::::0123456789ABCDEF0123456789ABCDEFAAAA1111:
+            uid:u::::1700000000::HASH::Alex <alex@example.com>::::::::::0:
+            sub:u:255:18:BBBB2222BBBB2222:1700000000::::::e::::::23:
+            fpr:::::::::FEDCBA9876543210FEDCBA98BBBB2222BBBB2222:
+            pub:-:255:22:CCCC3333CCCC3333:1700000000:::-:::scESC::::::23::0:
+            fpr:::::::::1111111111111111111111111111111111111111:
+            uid:-::::1700000000::HASH::Sam <sam@example.com>::::::::::0:
+            pub:e:255:22:DDDD4444DDDD4444:1600000000:1650000000::-:::sc::::::23::0:
+            fpr:::::::::2222222222222222222222222222222222222222:
+            uid:e::::1600000000::HASH::Old <old@example.com>::::::::::0:
+            """
+        let keys = Recipients.parsePublicKeys(listing)
+        #expect(keys.map(\.name) == ["Alex <alex@example.com>", "Sam <sam@example.com>", "2222222222222222222222222222222222222222"])
+        #expect(keys[0].subkeyFingerprints == ["FEDCBA9876543210FEDCBA98BBBB2222BBBB2222"])
+        #expect(keys[0].isTrusted && keys[0].isUsable)
+        #expect(!keys[1].isTrusted && keys[1].isUsable)
+        #expect(!keys[2].isUsable)
+        // .gpg-id lines: fingerprints, key ids (also of subkeys), 0x, emails and names.
+        #expect(Recipients.key(for: "0123456789ABCDEF0123456789ABCDEFAAAA1111", in: keys) == keys[0])
+        #expect(Recipients.key(for: "0xbbbb2222bbbb2222", in: keys) == keys[0])
+        #expect(Recipients.key(for: "<sam@example.com>", in: keys) == keys[1])
+        #expect(Recipients.key(for: "Sam", in: keys) == keys[1])
+        #expect(Recipients.key(for: "nobody@example.com", in: keys) == nil)
+        #expect(Recipients.key(for: "ABCD", in: keys) == nil) // too short to be an id, and no such name
+    }
+
+    @Test func recipientsMustBePlainArguments() {
+        #expect(Recipients.isValidRecipient("alex@example.com") && Recipients.isValidRecipient("0xAAAA1111"))
+        for bad in ["", "-r", "--yes", "a b", "a\nb"] { #expect(!Recipients.isValidRecipient(bad), "\(bad)") }
     }
 }

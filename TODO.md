@@ -38,7 +38,7 @@ Items ticked below shipped since this list was first written; `CHANGELOG.md` say
       a shell once (`zsh -lic env`), or offer the same options in Settings.
 - [ ] **Next: Respect `PASSWORD_STORE_CLIP_TIME`** as the default clipboard-clear time, for the same
       reason.
-- [ ] **Later: Manage who an entry is encrypted for** (`pass init [-p subfolder] gpg-id…`).
+- [x] **Manage who an entry is encrypted for** (`pass init [-p subfolder] gpg-id…`).
   - Show and edit a folder's `.gpg-id`: add or remove recipients, picking from `gpg --list-keys`.
   - pass then re-encrypts the folder.
   - Warn before removing your own key.
