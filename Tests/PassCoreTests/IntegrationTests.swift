@@ -658,6 +658,41 @@ struct IntegrationTests {
         #expect(!FileManager.default.fileExists(atPath: missing.path))
     }
 
+    /// A key made from the app: gpg asks pinentry for the passphrase (a stand-in here), never the app.
+    /// The key can then encrypt a new store. Cancelling the prompt and duplicate user IDs are refused.
+    @Test func createsAKeyThroughPinentry() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        let config = sandbox.config
+        try await sandbox.usePinentry(answering: true)
+        let key = try await StoreSetup.generateKey(name: "New Person", email: "new@pass-macos.invalid", expiry: .oneYear,
+                                                   configuration: config)
+        #expect(key.userID == "New Person <new@pass-macos.invalid>")
+        #expect(key.revocationCertificate?.lastPathComponent == key.fingerprint + ".rev")
+        let keys = await StoreSetup.secretKeys(configuration: config)
+        #expect(keys.contains { $0.fingerprint == key.fingerprint && $0.name == key.userID })
+
+        // It's protected by the passphrase pinentry gave, and it expires.
+        let listing = try await sandbox.gpg(["--list-secret-keys", "--with-colons", key.fingerprint]).stdoutText
+        let sec = try #require(listing.split(separator: "\n").first { $0.hasPrefix("sec:") }?.split(separator: ":", omittingEmptySubsequences: false))
+        #expect(!sec[6].isEmpty) // expiry date
+        let unprotected = try await ProcessRunner.run(config.tools.gpg!, arguments: ["--batch", "--pinentry-mode", "loopback",
+            "--passphrase", "", "--armor", "--export-secret-keys", key.fingerprint], environment: config.processEnvironment())
+        #expect(unprotected.status != 0 || unprotected.stdout.isEmpty)
+
+        let url = sandbox.root.appendingPathComponent("new", isDirectory: true)
+        _ = try await StoreSetup.create(at: url, keys: [key.fingerprint], git: false, configuration: config)
+        #expect(try String(contentsOf: url.appendingPathComponent(".gpg-id"), encoding: .utf8).contains(key.fingerprint))
+
+        await #expect(throws: StoreSetup.SetupError.keyExists(key.userID)) {
+            try await StoreSetup.generateKey(name: "New Person", email: "new@pass-macos.invalid", expiry: .never, configuration: config)
+        }
+        try await sandbox.usePinentry(answering: false)
+        await #expect(throws: StoreSetup.SetupError.keyCreationCancelled) {
+            try await StoreSetup.generateKey(name: "Other", email: "other@pass-macos.invalid", expiry: .never, configuration: config)
+        }
+    }
+
     /// pass init -p: a folder gets its own keys, every entry in it is re-encrypted for them and
     /// committed; an empty list hands the folder back to its parent's keys.
     @Test func changesWhoCanReadAFolder() async throws {
@@ -768,6 +803,29 @@ struct TestSandbox {
             .first { $0.hasPrefix("fpr:") }?.split(separator: ":", omittingEmptySubsequences: false)[9])
         try await sandbox.pass(["init", String(fingerprint)])
         return sandbox
+    }
+
+    /// Points the sandbox's gpg-agent at a stand-in pinentry that gives a passphrase, or cancels.
+    func usePinentry(answering: Bool) async throws {
+        let script = root.appendingPathComponent(answering ? "pinentry-ok" : "pinentry-cancel")
+        let reply = answering ? "echo 'D sandbox-passphrase'; echo OK" : "echo 'ERR 83886179 Operation cancelled'"
+        try """
+            #!/bin/sh
+            echo "OK ready"
+            while read -r line; do
+              case "$line" in
+                GETPIN*|CONFIRM*) \(reply);;
+                BYE*) echo OK; exit 0;;
+                *) echo OK;;
+              esac
+            done
+            """.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        try "pinentry-program \(script.path)\n".write(to: config.effectiveGnupgHome.appendingPathComponent("gpg-agent.conf"),
+                                                     atomically: true, encoding: .utf8)
+        let reload = try await ProcessRunner.run(config.tools.gpgconf!, arguments: ["--reload", "gpg-agent"],
+                                                 environment: config.processEnvironment())
+        if reload.status != 0 { Issue.record("gpgconf --reload: \(reload.stderrText)") }
     }
 
     func insert(_ path: String, _ content: String) async throws {

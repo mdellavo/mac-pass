@@ -7,6 +7,11 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
 ## [Unreleased]
 
 ### Added
+- **Create a key while setting up a store** (Create a Key… in Set Up a Password Store): enter a name,
+  an email and an expiry (2 years by default), and gpg creates the key with its default algorithms.
+  gpg asks for the passphrase in its own pinentry window, so the app never sees it. Then the key is
+  chosen for the new store, and the sheet says where gpg saved the revocation certificate and how
+  to back up the key.
 - **Sync at launch** (Settings ▸ General ▸ Git, off by default): pulls, then pushes, in the
   background when the app opens. If it fails (offline, or both sides changed), a line under the
   tree says so instead of an alert.

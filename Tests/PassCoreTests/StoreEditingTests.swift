@@ -202,6 +202,38 @@ import Testing
             #expect(throws: StoreSetup.SetupError.self, "\(bad)") { try StoreSetup.validateRemote(bad) }
         }
     }
+
+    @Test func checksNewKeyUserIDs() throws {
+        #expect(try StoreSetup.userID(name: " Alex Devlin ", email: " alex@example.com\n") == "Alex Devlin <alex@example.com>")
+        #expect(try StoreSetup.userID(name: "Zoë O'Brien-Ng", email: "z.o+pass@mail.example.co.uk") == "Zoë O'Brien-Ng <z.o+pass@mail.example.co.uk>")
+        for (name, email) in [("", "a@example.com"), ("Alex", ""), ("Alex <x@y.z>", "a@example.com"), ("Two\nLines", "a@example.com"),
+                              ("Alex", "alex"), ("Alex", "a@b"), ("Alex", "a b@example.com"), ("Alex", "a@b@example.com"),
+                              ("Alex", "<a@example.com>"), ("Alex", "@example.com"), ("Alex", "a@example.com."),
+                              (String(repeating: "x", count: 101), "a@example.com")] {
+            #expect(throws: StoreSetup.SetupError.self, "\(name) \(email)") { try StoreSetup.userID(name: name, email: email) }
+        }
+    }
+
+    /// No passphrase option, so gpg-agent asks through pinentry; `--` before the user ID.
+    @Test func generatesKeysWithoutPassphraseArguments() {
+        let args = StoreSetup.keyGenerationArguments(userID: "-x <a@b.c>", expiry: .twoYears)
+        #expect(args == ["--batch", "--status-fd", "1", "--quick-generate-key", "--", "-x <a@b.c>", "default", "default", "2y"])
+        #expect(!args.contains { $0.contains("passphrase") || $0.contains("pinentry") })
+    }
+
+    @Test func readsKeyCreationResults() {
+        let status = """
+            [GNUPG:] PINENTRY_LAUNCHED 3
+            [GNUPG:] KEY_CONSIDERED 8140FA2348B861F7C2BA14D46E19ADE2CBCECD78 0
+            [GNUPG:] KEY_CREATED B 8140FA2348B861F7C2BA14D46E19ADE2CBCECD78
+            """
+        #expect(StoreSetup.createdFingerprint(status) == "8140FA2348B861F7C2BA14D46E19ADE2CBCECD78")
+        #expect(StoreSetup.createdFingerprint("[GNUPG:] KEY_CREATED B --help") == nil)
+        #expect(StoreSetup.keyGenerationError("gpg: A key for \"A <a@b.c>\" already exists\n", userID: "A <a@b.c>") == .keyExists("A <a@b.c>"))
+        #expect(StoreSetup.keyGenerationError("gpg: key generation failed: Operation cancelled\n", userID: "x") == .keyCreationCancelled)
+        #expect(StoreSetup.keyGenerationError("gpg: agent_genkey failed: No pinentry\ngpg: key generation failed: No pinentry\n", userID: "x")
+                == .keyCreationFailed("key generation failed: No pinentry"))
+    }
 }
 
 @Suite struct StoreListTests {

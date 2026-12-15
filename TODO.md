@@ -97,7 +97,7 @@ user's config or keyring trust. These items read gpg's state, or run gpg so that
 - [ ] **Later: Rotate a key across the store.** Replace an old key ID with a new one in every
       `.gpg-id` that lists it, then re-encrypt each folder with `pass init -p`. Show the folders first,
       then progress per folder. Stop at the first failure and say which folders are done.
-- [ ] **Later: Create a key during store setup** (`gpg --quick-generate-key`, or `--full-generate-key`
+- [x] **Create a key during store setup** (`gpg --quick-generate-key`, or `--full-generate-key`
       for choices). gpg asks for the passphrase through pinentry, never the app. Then use the new
       fingerprint for `pass init`. Suggest an expiry date, and mention the revocation certificate gpg
       writes to `openpgp-revocs.d`.

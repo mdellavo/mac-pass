@@ -22,6 +22,8 @@ struct StoreSetupSheet: View {
     @State private var isWorking = false
     @State private var problem: String?
     @State private var warnings: [String] = []
+    @State private var isCreatingKey = false
+    @State private var newKey: StoreSetup.NewKey?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -79,6 +81,9 @@ struct StoreSetupSheet: View {
             if found.count == 1 { chosenKeys = [found[0].fingerprint] }
         }
         .onChange(of: mode) { problem = nil }
+        .sheet(isPresented: $isCreatingKey) {
+            NewKeySheet { key in Task { await keyCreated(key) } }
+        }
         .alert("Store Ready", isPresented: Binding(get: { !warnings.isEmpty }, set: { if !$0 { warnings = []; dismiss() } })) {
             Button("OK") {}
         } message: {
@@ -90,7 +95,7 @@ struct StoreSetupSheet: View {
         Section {
             if let keys {
                 if keys.isEmpty {
-                    Text("No secret keys that can encrypt were found. Create one in Terminal with gpg --full-generate-key, or import yours with gpg --import, then open this again.")
+                    Text("You have no secret key that can encrypt. Create one here, or import yours in Terminal with gpg --import, then open this again.")
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(keys) { key in
@@ -105,6 +110,9 @@ struct StoreSetupSheet: View {
                         .toggleStyle(.checkbox)
                     }
                 }
+                if let newKey { newKeyNote(newKey) }
+                Button(keys.isEmpty ? "Create a Key…" : "Create a New Key…") { isCreatingKey = true }
+                    .disabled(model.configuration.tools.gpg == nil)
             } else {
                 ProgressView()
             }
@@ -120,6 +128,30 @@ struct StoreSetupSheet: View {
             Text("Runs pass git init: every change is committed, so you get history, Recently Deleted and sync. Add a remote later to sync with other Macs.")
                 .font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    private func newKeyNote(_ key: StoreSetup.NewKey) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("Created a key for \(key.userID).", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+            Text(revocationText(key)).font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+    }
+
+    private func revocationText(_ key: StoreSetup.NewKey) -> String {
+        let backup = "Back up your secret key somewhere safe (gpg --export-secret-keys --armor \(key.fingerprint)): without it, nobody can read the store."
+        guard let certificate = key.revocationCertificate else { return backup }
+        return backup + " gpg also saved a revocation certificate at \(Self.tilde(certificate)). Keep a copy apart from the key: it cancels the key if it's ever lost or stolen."
+    }
+
+    /// Reloads the keys and chooses the new one.
+    private func keyCreated(_ key: StoreSetup.NewKey) async {
+        newKey = key
+        let found = await StoreSetup.secretKeys(configuration: model.configuration)
+        keys = found
+        if found.contains(where: { $0.fingerprint == key.fingerprint }) { chosenKeys.insert(key.fingerprint) }
     }
 
     @ViewBuilder private var cloneFields: some View {
@@ -193,4 +225,83 @@ struct StoreSetupSheet: View {
     }
 
     static func tilde(_ url: URL) -> String { (url.path as NSString).abbreviatingWithTildeInPath }
+}
+
+/// Creates a secret key with `gpg --quick-generate-key`. gpg asks for the passphrase itself, through
+/// pinentry: the app never sees it.
+struct NewKeySheet: View {
+    var onCreate: (StoreSetup.NewKey) -> Void
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = NSFullUserName()
+    @State private var email = ""
+    @State private var expiry = StoreSetup.KeyExpiry.twoYears
+    @State private var isWorking = false
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Create a Key").font(.title2.bold())
+            Form {
+                Section {
+                    TextField("Name", text: $name)
+                    TextField("Email", text: $email, prompt: Text("you@example.com"))
+                        .autocorrectionDisabled()
+                    Picker("Expires", selection: $expiry) {
+                        ForEach(StoreSetup.KeyExpiry.allCases) { Text($0.label).tag($0) }
+                    }
+                } footer: {
+                    Text("The name and email are public: they're how others find your key to share a folder with you. An expiry date limits the damage if you lose the key; you can extend it before then with gpg --quick-set-expire.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Section {
+                    Text("gpg asks for a passphrase in its own window. Choose a strong one you'll remember: it protects every password in the store, and Pass for macOS never sees it.")
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .formStyle(.grouped)
+            .disabled(isWorking)
+
+            if let problem {
+                Label(problem, systemImage: "xmark.octagon.fill")
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            HStack {
+                if isWorking {
+                    ProgressView().controlSize(.small)
+                    Text("Creating the key…").foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(isWorking)
+                Button("Create Key", action: create)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(isWorking || (try? StoreSetup.userID(name: name, email: email)) == nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 480, height: 420)
+    }
+
+    private func create() {
+        problem = nil
+        isWorking = true
+        let configuration = model.configuration
+        Task {
+            defer { isWorking = false }
+            do {
+                let key = try await StoreSetup.generateKey(name: name, email: email, expiry: expiry, configuration: configuration)
+                onCreate(key)
+                dismiss()
+            } catch {
+                problem = [error.localizedDescription, (error as? LocalizedError)?.recoverySuggestion]
+                    .compactMap { $0 }.joined(separator: " ")
+            }
+        }
+    }
 }

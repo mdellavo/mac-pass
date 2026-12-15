@@ -134,7 +134,9 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   `pass git init`; clones through `GitSync.clone` (`-c protocol.ext.allow=never`, `--` before the address, a
   timeout, and nothing left behind on failure). `StoreSetup.validateRemote` refuses options, `transport::`
   helpers, spaces and passwords in the address. Destinations must be new or empty. Afterwards `useStore`
-  points the setting at it (cleared for pass's default location).
+  points the setting at it (cleared for pass's default location). New keys (`StoreSetup.generateKey`,
+  `NewKeySheet`) use `gpg --batch --quick-generate-key -- <user id>` with no passphrase option, so gpg-agent
+  asks through pinentry and the app never sees the passphrase; existing user IDs are refused.
 - **Binary entries are previewed from memory** (`BinaryContent`, `BinaryEntryView`) behind a reveal key.
   Never write them to a temporary file, Quick Look included.
 - **Nothing decrypts while `AppModel.isLocked`.** With `unlockWithTouchID` on (the default) the app starts

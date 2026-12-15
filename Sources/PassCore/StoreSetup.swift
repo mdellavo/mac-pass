@@ -21,6 +21,10 @@ public enum StoreSetup {
         case noKeysChosen
         case invalidRemote(String)
         case passwordInRemote
+        case invalidUserID(String)
+        case keyExists(String)
+        case keyCreationCancelled
+        case keyCreationFailed(String)
 
         public var errorDescription: String? {
             switch self {
@@ -29,12 +33,17 @@ public enum StoreSetup {
             case .noKeysChosen: "Choose at least one key to encrypt the store for."
             case .invalidRemote(let reason): reason
             case .passwordInRemote: "The address holds a password."
+            case .invalidUserID(let reason): reason
+            case .keyExists(let userID): "You already have a key for \(userID)."
+            case .keyCreationCancelled: "The key wasn’t created: the passphrase prompt was cancelled."
+            case .keyCreationFailed(let message): "gpg couldn’t create the key. \(message)"
             }
         }
 
         public var recoverySuggestion: String? {
             switch self {
             case .destinationNotEmpty: "Choose an empty or new folder. To use a store that already exists, choose it in Settings instead."
+            case .keyExists: "Choose that key in the list. If it has expired, extend it in Terminal with gpg --quick-set-expire."
             case .passwordInRemote: "Remove it from the address and use an SSH key or a git credential helper: a password in the address would be visible to other programs while git runs, and saved in the store’s git config."
             default: nil
             }
@@ -98,6 +107,91 @@ public enum StoreSetup {
             }
         }
         return String(decoding: bytes, as: UTF8.self)
+    }
+
+    /// How long a new key stays valid. A key that expires can be extended later
+    /// (`gpg --quick-set-expire`), and stops working by itself if it's lost and forgotten.
+    public enum KeyExpiry: String, CaseIterable, Identifiable, Sendable {
+        case oneYear = "1y", twoYears = "2y", fiveYears = "5y", never
+        public var id: Self { self }
+        public var label: String {
+            switch self {
+            case .oneYear: "In 1 year"
+            case .twoYears: "In 2 years"
+            case .fiveYears: "In 5 years"
+            case .never: "Never"
+            }
+        }
+    }
+
+    /// A key that `generateKey` made.
+    public struct NewKey: Sendable, Equatable {
+        public let fingerprint: String
+        public let userID: String
+        /// The revocation certificate gpg wrote next to the keyring, if it's there.
+        public let revocationCertificate: URL?
+    }
+
+    /// "Name <email>", after checking both parts: gpg would accept nearly anything, but a name with
+    /// `<`, `>` or line breaks makes a user ID other programs misread.
+    public static func userID(name: String, email: String) throws -> String {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw SetupError.invalidUserID("Enter your name.") }
+        guard name.count <= 100 else { throw SetupError.invalidUserID("The name is too long.") }
+        guard !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || "<>".unicodeScalars.contains($0) }) else {
+            throw SetupError.invalidUserID("The name can’t contain “<”, “>” or line breaks.")
+        }
+        let parts = email.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, parts[1].contains("."), !parts[1].hasPrefix("."), !parts[1].hasSuffix("."),
+              email.count <= 254,
+              !email.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0)
+                  || CharacterSet.controlCharacters.contains($0) || "<>()[],;:\\\"".unicodeScalars.contains($0) }) else {
+            throw SetupError.invalidUserID("Enter an email address such as you@example.com.")
+        }
+        return "\(name) <\(email)>"
+    }
+
+    /// The arguments for `gpg --quick-generate-key`: gpg's default algorithms (an encryption subkey
+    /// included), and no passphrase option, so gpg-agent asks for it through pinentry.
+    static func keyGenerationArguments(userID: String, expiry: KeyExpiry) -> [String] {
+        ["--batch", "--status-fd", "1", "--quick-generate-key", "--", userID, "default", "default", expiry.rawValue]
+    }
+
+    /// Creates a secret key with gpg. The passphrase is asked for by pinentry, from gpg-agent: it
+    /// never passes through the app. Refuses a user ID that's already in the keyring.
+    public static func generateKey(name: String, email: String, expiry: KeyExpiry,
+                                   configuration: PassConfiguration) async throws -> NewKey {
+        let userID = try userID(name: name, email: email)
+        guard let gpg = configuration.tools.gpg else { throw SetupError.keyCreationFailed("gpg wasn’t found.") }
+        let result = try await ProcessRunner.run(gpg, arguments: keyGenerationArguments(userID: userID, expiry: expiry),
+                                                 environment: configuration.processEnvironment())
+        guard result.status == 0, let fingerprint = createdFingerprint(result.stdoutText) else {
+            throw keyGenerationError(result.stderrText, userID: userID)
+        }
+        let certificate = configuration.effectiveGnupgHome
+            .appendingPathComponent("openpgp-revocs.d", isDirectory: true)
+            .appendingPathComponent(fingerprint + ".rev")
+        return NewKey(fingerprint: fingerprint, userID: userID,
+                      revocationCertificate: FileManager.default.fileExists(atPath: certificate.path) ? certificate : nil)
+    }
+
+    /// The fingerprint from gpg's `KEY_CREATED` status line.
+    static func createdFingerprint(_ status: String) -> String? {
+        for line in status.split(whereSeparator: \.isNewline) {
+            let fields = line.split(separator: " ")
+            if fields.count >= 4, fields[0] == "[GNUPG:]", fields[1] == "KEY_CREATED",
+               fields[3].allSatisfy(\.isHexDigit) { return String(fields[3]) }
+        }
+        return nil
+    }
+
+    static func keyGenerationError(_ stderr: String, userID: String) -> SetupError {
+        let text = stderr.lowercased()
+        if text.contains("already exists") { return .keyExists(userID) }
+        if text.contains("cancel") { return .keyCreationCancelled }
+        let last = stderr.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
+        return .keyCreationFailed(last.hasPrefix("gpg: ") ? String(last.dropFirst(5)) : last)
     }
 
     /// A new store must go in a folder that doesn't exist yet (its parent must) or is empty.
