@@ -24,6 +24,8 @@ struct PassForMacOSApp: App {
             CommandGroup(after: .appInfo) {
                 Button("Check Setup…") { model.showDiagnostics = true }
                 Button("Create or Clone a Store…") { model.showStoreSetup = true }
+                Button("Replace a Key…") { model.showKeyRotation = true }
+                    .disabled(!model.canChangeRecipients)
                     .disabled(model.storeActivity != nil)
             }
             CommandGroup(after: .windowArrangement) {

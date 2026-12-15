@@ -24,7 +24,7 @@ struct HealthReportView: View {
             ContentUnavailableView {
                 Label("Health Report", systemImage: "stethoscope")
             } description: {
-                Text("Finds weak, reused, old and expired passwords, sites that offer one-time codes you haven't set up, and plain http addresses. Every entry is decrypted on this Mac to check it; the report keeps entry names only and is cleared when Pass for macOS locks.")
+                Text("Finds weak, reused, old and expired passwords, sites that offer one-time codes you haven't set up, plain http addresses, and entries encrypted for other keys than their folder's. Every entry is decrypted on this Mac to check it; the report keeps entry names only and is cleared when Pass for macOS locks.")
             } actions: {
                 Button("Check Passwords") { model.startHealthReport() }
                     .keyboardShortcut(.defaultAction)
@@ -41,6 +41,8 @@ struct HealthReportView: View {
                     ProgressView(value: Double(done), total: Double(max(total, 1))) {
                         Text(BreachCheck.current == .online ? "Asking Have I Been Pwned…" : "Searching the breach file…")
                     }
+                case .checkingKeys:
+                    ProgressView { Text("Checking which keys entries are encrypted for…") }
                 }
                 Button("Cancel") { model.cancelHealthReport() }
             }
@@ -97,7 +99,10 @@ struct HealthReportList: View {
                                 Text("\(counts[issue] ?? 0)").monospacedDigit().foregroundStyle(.secondary)
                             }
                         } footer: {
-                            Text(issue.explanation).font(.caption).foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(issue.explanation).font(.caption).foregroundStyle(.secondary)
+                                if issue == .wrongKeys { ReencryptButtons(report: report) }
+                            }
                         }
                     }
                 }
@@ -111,6 +116,55 @@ struct HealthReportList: View {
         if report.failures > 0 { parts.append("\(report.failures) couldn't be decrypted") }
         parts.append(report.breachChecked ? "breach check done" : "no breach check")
         return parts.joined(separator: " · ")
+    }
+}
+
+/// One button per folder whose entries don't match its `.gpg-id`: `pass init -p` with the keys it
+/// already names, after a confirmation (pass decrypts each entry, so gpg may ask for the passphrase).
+private struct ReencryptButtons: View {
+    @Environment(AppModel.self) private var model
+    let report: HealthReport
+    @State private var confirming: String?
+    @State private var problem: String?
+    @State private var isWorking = false
+
+    var body: some View {
+        let folders = Array(Set(report.findings(with: .wrongKeys).compactMap { report.keyFolders[$0.node.path] })).sorted()
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                ForEach(folders, id: \.self) { folder in
+                    Button("Re-encrypt \(name(folder))") { confirming = folder }
+                        .disabled(isWorking || !model.canChangeRecipients)
+                }
+                if isWorking, let progress = model.reencryptProgress {
+                    ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1))).frame(width: 100)
+                }
+            }
+            if let problem { Text(problem).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+        }
+        .confirmationDialog("Re-encrypt \(name(confirming ?? ""))?", isPresented: Binding(
+            get: { confirming != nil }, set: { if !$0 { confirming = nil } })) {
+            Button("Re-encrypt") { if let folder = confirming { run(folder) } }
+        } message: {
+            Text("pass decrypts every entry there and encrypts it again for exactly the keys in its .gpg-id, then commits. gpg may ask for your passphrase. Anyone who had a copy before keeps that copy.")
+        }
+    }
+
+    private func name(_ folder: String) -> String { folder.isEmpty ? "Top Level" : "“\(folder)”" }
+
+    private func run(_ folder: String) {
+        problem = nil
+        isWorking = true
+        Task {
+            defer { isWorking = false }
+            do {
+                try await model.reencryptFolder(folder)
+            } catch is CancellationError {
+            } catch {
+                problem = [error.localizedDescription, (error as? LocalizedError)?.recoverySuggestion]
+                    .compactMap { $0 }.joined(separator: " ")
+            }
+        }
     }
 }
 
@@ -150,6 +204,7 @@ extension HealthIssue {
     var symbol: String {
         switch self {
         case .breached: "exclamationmark.shield.fill"
+        case .wrongKeys: "key.horizontal"
         case .reused: "square.on.square"
         case .weak: "lock.open"
         case .expired: "calendar.badge.exclamationmark"
@@ -163,7 +218,7 @@ extension HealthIssue {
     var tint: Color {
         switch self {
         case .breached, .reused, .expired: .red
-        case .weak, .insecureURL: .orange
+        case .weak, .insecureURL, .wrongKeys: .orange
         case .expiringSoon, .old: .yellow
         case .missingTwoFactor: .blue
         }

@@ -3,7 +3,7 @@ import Foundation
 
 /// Something wrong with an entry, most serious first.
 public enum HealthIssue: Int, CaseIterable, Sendable, Comparable, Identifiable {
-    case breached, reused, weak, expired, expiringSoon, old, insecureURL, missingTwoFactor
+    case breached, wrongKeys, reused, weak, expired, expiringSoon, old, insecureURL, missingTwoFactor
 
     public var id: Int { rawValue }
     public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
@@ -11,6 +11,7 @@ public enum HealthIssue: Int, CaseIterable, Sendable, Comparable, Identifiable {
     public var title: String {
         switch self {
         case .breached: "Found in breaches"
+        case .wrongKeys: "Encrypted for other keys"
         case .reused: "Reused passwords"
         case .weak: "Weak passwords"
         case .expired: "Expired"
@@ -24,6 +25,7 @@ public enum HealthIssue: Int, CaseIterable, Sendable, Comparable, Identifiable {
     public var explanation: String {
         switch self {
         case .breached: "These passwords appear in known data breaches, so attackers try them first. Change them, starting with the most-seen."
+        case .wrongKeys: "These entries aren't encrypted for exactly the keys in their folder's .gpg-id: someone removed from the folder may still be able to read them, or someone added can't yet. It happens when entries come from another Mac or are copied in by hand. Re-encrypt the folder to fix it. Checked without decrypting."
         case .reused: "The same password is used for more than one entry. If one site leaks it, the others are exposed too."
         case .weak: "Short or simple passwords that could be guessed. Generate new ones."
         case .expired: "The entry's expires: date has passed."
@@ -62,6 +64,8 @@ public struct HealthReport: Sendable, Equatable {
     /// Hosts from `url:` fields, for site icons (in memory only).
     public var hosts: [String: String]
     public var date: Date
+    /// For entries with `.wrongKeys`: the folder whose `.gpg-id` applies, to re-encrypt.
+    public var keyFolders: [String: String] = [:]
 
     public func findings(with issue: HealthIssue) -> [HealthFinding] {
         findings.filter { $0.issues[issue] != nil }
@@ -69,6 +73,21 @@ public struct HealthReport: Sendable, Equatable {
                 if issue == .reused, lhs.reuseGroup != rhs.reuseGroup { return (lhs.reuseGroup ?? 0) < (rhs.reuseGroup ?? 0) }
                 return lhs.node.path.localizedStandardCompare(rhs.node.path) == .orderedAscending
             }
+    }
+
+    /// Adds what `RecipientCheck` found, replacing earlier `.wrongKeys` results. Entries not in
+    /// `nodes` (gone from the tree) are left out.
+    public mutating func setKeyMismatches(_ mismatches: [RecipientCheck.Mismatch], nodes: [String: StoreNode]) {
+        for index in findings.indices { findings[index].issues[.wrongKeys] = nil }
+        for mismatch in mismatches {
+            if let index = findings.firstIndex(where: { $0.node.path == mismatch.entry }) {
+                findings[index].issues[.wrongKeys] = mismatch.summary
+            } else if let node = nodes[mismatch.entry] {
+                findings.append(HealthFinding(node: node, issues: [.wrongKeys: mismatch.summary]))
+            }
+        }
+        findings.removeAll { $0.issues.isEmpty }
+        keyFolders = Dictionary(mismatches.map { ($0.entry, $0.keyFolder) }, uniquingKeysWith: { first, _ in first })
     }
 
     public var issueCounts: [HealthIssue: Int] {
@@ -98,6 +117,7 @@ public enum HealthAudit {
     public enum Progress: Sendable {
         case decrypting(done: Int, total: Int)
         case checkingBreaches(done: Int, total: Int)
+        case checkingKeys
     }
 
     /// What one entry contributes. Internal: it holds hashes.

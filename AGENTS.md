@@ -130,6 +130,16 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   default store keeps the plain keys). Every store change, from the switcher, Settings or setup, goes through
   `applySettings`, which calls `storeDidSwitch` to drop the other store's editor, history, health report,
   search and sheets. Add new per-store state there. Removing a store only forgets it.
+- **Keys** (`KeyManagement.swift`, `KeyViews.swift`). `RecipientCheck` reads recipients with
+  `gpg --list-only --decrypt-files` (`ENC_TO` key ids, `--pinentry-mode cancel`): it never decrypts and writes
+  nothing, and it compares whole keys (any subkey counts), never flagging folders you were never given. Its
+  results join the health report as `.wrongKeys`; the fix is `reencryptFolder` (`pass init -p` with the
+  folder's own `.gpg-id`). `KeyImport` previews with `--import-options show-only` and imports those same bytes,
+  refuses secret keys, and never signs or trusts a key (show `gpg --lsign-key` to copy). Its Web Key Directory
+  lookup uses https only, an ephemeral session, redirects within the site, no key servers, and keeps only keys
+  with a user id for the address asked. `KeyRotation.plan` rewrites only `.gpg-id` lines that resolve to the
+  old key; `AppModel.replaceKey` authenticates once, runs `pass init -p` per folder (deepest first) and stops at
+  the first failure (`KeyRotationError` lists what's done).
 - **Store setup** (`StoreSetup`, `StoreSetupSheet`): new stores go through `pass init -- <fingerprints>` and
   `pass git init`; clones through `GitSync.clone` (`-c protocol.ext.allow=never`, `--` before the address, a
   timeout, and nothing left behind on failure). `StoreSetup.validateRemote` refuses options, `transport::`

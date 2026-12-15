@@ -250,6 +250,8 @@ final class AppModel {
     var recipientsRequest: RecipientsRequest?
     /// Entries re-encrypted so far, while `pass init -p` runs.
     private(set) var reencryptProgress: (done: Int, total: Int)?
+    /// The Replace a Key sheet.
+    var showKeyRotation = false
     /// Why the sheet's fetch failed; the lists then show the last fetch.
     private(set) var remoteChangesProblem: String?
     private(set) var isFetchingRemoteChanges = false
@@ -1810,8 +1812,13 @@ extension AppModel {
         healthTask = Task { [weak self] in
             let lastChanged = await Self.lastChangeDates(of: entries, configuration: configuration)
             do {
-                let report = try await HealthAudit.run(entries: entries, decryptor: decryptor, lastChanged: lastChanged,
+                var report = try await HealthAudit.run(entries: entries, decryptor: decryptor, lastChanged: lastChanged,
                                                        options: .init(breaches: breaches), onProgress: onProgress)
+                // Recipients only, without decrypting: a failure just leaves this part out.
+                onProgress(.checkingKeys)
+                if let mismatches = try? await RecipientCheck.run(entries: entries.map(\.path), configuration: configuration) {
+                    report.setKeyMismatches(mismatches, nodes: Dictionary(entries.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a }))
+                }
                 guard !Task.isCancelled, let self else { return }
                 self.health = .finished(report)
                 for (path, host) in report.hosts where self.siteHosts[path] != host { self.siteHosts[path] = host }
@@ -2264,6 +2271,8 @@ extension AppModel {
         replacePasswordRequest = nil
         showHistory = false
         showRemoteChanges = false
+        recipientsRequest = nil
+        showKeyRotation = false
         cancelHealthReport()
         siteHosts = [:]
         deletedEntries = []
@@ -2295,9 +2304,50 @@ extension AppModel {
     /// the app. Progress is counted from the files pass rewrites.
     func changeRecipients(ofFolder folder: String, to recipients: [String]) async throws {
         let place = folder.isEmpty ? "the whole store" : "“\(folder)”"
-        if isLocked || unlockRequiresAuthentication {
-            guard await authenticate(reason: "change who can read \(place)") else { throw CancellationError() }
+        try await authorizeReencryption(reason: "change who can read \(place)")
+        try await reencrypt(folder: folder, recipients: recipients)
+        await afterReencrypting()
+    }
+
+    /// Re-encrypts a folder for the keys its `.gpg-id` already names, so entries encrypted for
+    /// other keys (`RecipientCheck`) match it again. pass skips entries that already match.
+    func reencryptFolder(_ folder: String) async throws {
+        guard let file = StorePaths.recipients(forFolder: folder, in: configuration.storeURL), file.folderPath == folder,
+              !file.recipients.isEmpty else {
+            throw StoreEditError.failed("“\(folder.isEmpty ? "The store" : folder)” has no .gpg-id of its own.")
         }
+        try await changeRecipients(ofFolder: folder, to: file.recipients)
+        await recheckKeys()
+    }
+
+    /// Replaces a key in every `.gpg-id` that names it (`KeyRotation.plan`), one folder after
+    /// another, after a single Touch ID check. Stops at the first failure; folders already done stay
+    /// done (each is its own commit), and the error says which.
+    func replaceKey(_ changes: [KeyRotation.Change], onFolder: @escaping (Int) -> Void) async throws {
+        try await authorizeReencryption(reason: "replace a key across the store")
+        var done: [String] = []
+        for (index, change) in changes.enumerated() {
+            onFolder(index)
+            do {
+                try await reencrypt(folder: change.folder, recipients: change.recipients)
+            } catch {
+                await afterReencrypting()
+                throw KeyRotationError(done: done, failed: change.folder, underlying: error)
+            }
+            done.append(change.folder)
+        }
+        await afterReencrypting()
+    }
+
+    private func authorizeReencryption(reason: String) async throws {
+        if isLocked || unlockRequiresAuthentication {
+            guard await authenticate(reason: reason) else { throw CancellationError() }
+        }
+    }
+
+    /// `pass init -p` with a progress count from the files pass rewrites.
+    private func reencrypt(folder: String, recipients: [String]) async throws {
+        let place = folder.isEmpty ? "the whole store" : "“\(folder)”"
         let files = Recipients.entryFiles(inFolder: folder, storeRoot: configuration.storeURL)
         let start = Date()
         reencryptProgress = (0, files.count)
@@ -2316,6 +2366,9 @@ extension AppModel {
         try await perform("Re-encrypting \(place)…") {
             try await StoreEditor(configuration: configuration).setRecipients(recipients, forFolder: folder)
         }
+    }
+
+    private func afterReencrypting() async {
         // The open entry was rewritten by us with the same contents: not a change to warn about.
         if let node = openNode, let file = try? StorePaths.fileURL(forEntry: node.path, in: configuration.storeURL) {
             openEntryStamp = FileStamp.read(file)
@@ -2324,5 +2377,33 @@ extension AppModel {
         await reloadStore()
         if let node = openNode { await loadMetadata(for: node) }
         storeChanged()
+    }
+
+    /// Runs the recipient check again and updates a finished health report with it.
+    func recheckKeys() async {
+        guard case .finished = health, let entries = snapshot?.entries else { return }
+        let configuration = configuration
+        guard let mismatches = try? await RecipientCheck.run(entries: entries.map(\.path), configuration: configuration),
+              case .finished(var report) = health else { return }
+        report.setKeyMismatches(mismatches, nodes: Dictionary(entries.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a }))
+        health = .finished(report)
+    }
+}
+
+/// Replacing a key stopped partway: `done` folders have the new key, `failed` and the rest don't.
+struct KeyRotationError: Error, LocalizedError {
+    let done: [String]
+    let failed: String
+    let underlying: Error
+
+    var errorDescription: String? {
+        let name = { (folder: String) in folder.isEmpty ? "the top level" : "“\(folder)”" }
+        var text = "Couldn’t re-encrypt \(name(failed)): \(underlying.localizedDescription)"
+        if !done.isEmpty { text += " Already done: \(done.map(name).joined(separator: ", "))." }
+        return text
+    }
+
+    var recoverySuggestion: String? {
+        "Fix the problem, then open Replace a Key again: it lists only the folders still to do."
     }
 }

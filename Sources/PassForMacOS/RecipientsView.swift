@@ -17,6 +17,7 @@ struct RecipientsSheet: View {
     @State private var acceptLosingAccess = false
     @State private var isWorking = false
     @State private var problem: String?
+    @State private var showImport = false
 
     private var hasOwnFile: Bool { current?.folderPath == folder }
     /// Counted once when the sheet opens: walking a big store on every redraw would lag.
@@ -56,6 +57,8 @@ struct RecipientsSheet: View {
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
             HStack {
+                Button("Import a Key…") { showImport = true }
+                    .disabled(isWorking || useParent)
                 if isWorking, let progress = model.reencryptProgress {
                     ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
                         .frame(width: 160)
@@ -74,6 +77,19 @@ struct RecipientsSheet: View {
         .frame(width: 620, height: 560)
         .interactiveDismissDisabled(isWorking)
         .task { await load() }
+        .sheet(isPresented: $showImport) {
+            ImportKeySheet { imported in Task { await keysImported(imported) } }
+        }
+    }
+
+    /// Reloads the keyring and ticks the keys just imported, keeping the other choices.
+    private func keysImported(_ fingerprints: [String]) async {
+        let found = await Recipients.publicKeys(configuration: model.configuration)
+        keys = found
+        for fingerprint in fingerprints where found.contains(where: { $0.fingerprint == fingerprint && $0.isUsable })
+            && !chosen.contains(fingerprint) {
+            chosen.append(fingerprint)
+        }
     }
 
     private var introduction: String {
@@ -110,7 +126,7 @@ struct RecipientsSheet: View {
                         .foregroundStyle(.orange)
                 }
                 if chosen.contains(where: { token in !keys.contains { $0.fingerprint == token } }) {
-                    Label("Some keys aren’t in your keyring, so gpg can’t encrypt to them. Import them first (gpg --import), or untick them.",
+                    Label("Some keys aren’t in your keyring, so gpg can’t encrypt to them. Import them first (Import a Key…), or untick them.",
                           systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                 }

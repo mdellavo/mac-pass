@@ -80,7 +80,7 @@ user's config or keyring trust. These items read gpg's state, or run gpg so that
   - Add a setup check that finds both and compares `gpgconf --list-dirs agent-socket` for each one.
   - Explain which one the app uses (`PassConfiguration`), with a command to copy. Never fix it for the
     user.
-- [ ] **Later: Find entries encrypted for the wrong keys.** Compare each entry's recipients with its
+- [x] **Find entries encrypted for the wrong keys.** Compare each entry's recipients with its
       folder's `.gpg-id`.
   - Read the recipients with `gpg --list-packets --batch` (or `--list-only`) on the ciphertext. That
     reads packet headers only, so it never decrypts or prompts.
@@ -89,12 +89,12 @@ user's config or keyring trust. These items read gpg's state, or run gpg so that
   - Show it in the health report, with "Re-encrypt this folder" as the fix (`pass init -p`, the same
     path as the recipients sheet).
   - Recipients are key IDs, not secrets, but list entry names only, as the rest of the report does.
-- [ ] **Later: Import a public key** in the recipients sheet, from a file, the clipboard or WKD
+- [x] **Import a public key** in the recipients sheet, from a file, the clipboard or WKD
       (`gpg --locate-keys`).
   - Show the fingerprint, and ask the user to check it out of band before adding it.
   - The app doesn't sign or trust the key. If gpg refuses to encrypt to an untrusted key, show the
     `--lsign-key` command to copy (see Won't do).
-- [ ] **Later: Rotate a key across the store.** Replace an old key ID with a new one in every
+- [x] **Rotate a key across the store.** Replace an old key ID with a new one in every
       `.gpg-id` that lists it, then re-encrypt each folder with `pass init -p`. Show the folders first,
       then progress per folder. Stop at the first failure and say which folders are done.
 - [x] **Create a key during store setup** (`gpg --quick-generate-key`, or `--full-generate-key`

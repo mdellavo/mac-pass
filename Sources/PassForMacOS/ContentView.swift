@@ -59,6 +59,9 @@ struct ContentView: View {
         .sheet(item: $model.recipientsRequest) { request in
             RecipientsSheet(folder: request.folder)
         }
+        .sheet(isPresented: $model.showKeyRotation) {
+            KeyRotationSheet()
+        }
         .sheet(isPresented: $model.showStoreSetup) {
             StoreSetupSheet()
         }
@@ -331,6 +334,8 @@ struct StoreSectionHeader: View {
                     .disabled(!model.canEditStore)
                 Divider()
                 Button("Who Can Read the Store…") { model.recipientsRequest = RecipientsRequest(folder: "") }
+                    .disabled(!model.canChangeRecipients)
+                Button("Replace a Key…") { model.showKeyRotation = true }
                     .disabled(!model.canChangeRecipients)
             }
     }

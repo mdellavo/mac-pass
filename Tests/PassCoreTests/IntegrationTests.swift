@@ -693,6 +693,117 @@ struct IntegrationTests {
         }
     }
 
+    /// A teammate's key from another keyring: previewed without importing, then imported (not
+    /// trusted). Secret keys are refused; a Web Key Directory answer is checked for the address.
+    @Test func importsAPublicKey() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        let other = try await TestSandbox.make()
+        defer { other.tearDown() }
+        try await other.gpg(["--batch", "--pinentry-mode", "loopback", "--passphrase", "",
+                             "--quick-gen-key", "Teammate <mate@pass-macos.invalid>", "default", "default", "never"])
+        let exported = try await other.gpg(["--armor", "--export", "mate@pass-macos.invalid"]).stdout
+        let config = sandbox.config
+
+        let preview = try await KeyImport.preview(exported, configuration: config)
+        #expect(preview.keys.map(\.name) == ["Teammate <mate@pass-macos.invalid>"])
+        let fingerprint = try #require(preview.keys.first?.fingerprint)
+        #expect(!(await Recipients.publicKeys(configuration: config)).contains { $0.fingerprint == fingerprint }) // not yet
+
+        #expect(try await KeyImport.importKeys(preview, configuration: config) == [fingerprint])
+        let imported = try #require(await Recipients.publicKeys(configuration: config).first { $0.fingerprint == fingerprint })
+        #expect(!imported.isYours && !imported.isTrusted && imported.isUsable)
+
+        let secret = try await other.gpg(["--batch", "--pinentry-mode", "loopback", "--passphrase", "", "--armor",
+                                          "--export-secret-keys", "mate@pass-macos.invalid"]).stdout
+        await #expect(throws: KeyImport.ImportError.secretKey) { try await KeyImport.preview(secret, configuration: config) }
+        await #expect(throws: KeyImport.ImportError.noKeys) { try await KeyImport.preview(Data("<html>hi</html>".utf8), configuration: config) }
+
+        // The advanced host doesn't exist; the direct one serves the key.
+        let urls = try KeyImport.wkdURLs(for: "mate@pass-macos.invalid")
+        let found = try await KeyImport.lookup(email: "mate@pass-macos.invalid", configuration: config) { url in
+            guard url == urls[1] else { throw URLError(.cannotFindHost) }
+            return (exported, 200)
+        }
+        #expect(found.keys.map(\.fingerprint) == [fingerprint])
+        // A key served for someone else is not taken; a web page answering every path is skipped.
+        await #expect(throws: KeyImport.ImportError.notFound("other@pass-macos.invalid")) {
+            try await KeyImport.lookup(email: "other@pass-macos.invalid", configuration: config) { url in
+                url.host == "openpgpkey.pass-macos.invalid" ? (Data("<html></html>".utf8), 200) : (exported, 200)
+            }
+        }
+        await #expect(throws: KeyImport.ImportError.self) {
+            try await KeyImport.lookup(email: "mate@pass-macos.invalid", configuration: config) { _ in throw URLError(.notConnectedToInternet) }
+        }
+    }
+
+    /// Entries whose recipients differ from their .gpg-id are found without decrypting, and
+    /// re-encrypting the folder for its own .gpg-id fixes them.
+    @Test func findsEntriesEncryptedForOtherKeys() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        try await sandbox.gpg(["--batch", "--pinentry-mode", "loopback", "--passphrase", "",
+                               "--quick-gen-key", "Teammate <mate@pass-macos.invalid>", "default", "default", "never"])
+        let config = sandbox.config
+        let keys = await Recipients.publicKeys(configuration: config)
+        let me = try #require(keys.first { $0.name.contains("Test") })
+        let mate = try #require(keys.first { $0.name.contains("Teammate") })
+        let editor = StoreEditor(configuration: config, trash: { _ in Issue.record("tried to use the real Trash") })
+        try await sandbox.insert("a", "one\n")
+        try await sandbox.insert("team/x", "two\n")
+        try await editor.setRecipients([me.fingerprint, mate.fingerprint], forFolder: "team")
+        let all = { try StoreScanner.scan(config.storeURL).entries.map(\.path) }
+        #expect(try await RecipientCheck.run(entries: all(), configuration: config) == [])
+
+        // Copied in by hand, encrypted for both; and the team folder's .gpg-id edited by hand.
+        let copied = try await ProcessRunner.run(config.tools.gpg!, arguments: [
+            "--batch", "--trust-model", "always", "--encrypt", "-r", me.fingerprint, "-r", mate.fingerprint,
+            "-o", config.storeURL.appendingPathComponent("copied.gpg").path], environment: config.processEnvironment(), input: Data("c\n".utf8))
+        #expect(copied.status == 0)
+        try (me.fingerprint + "\n").write(to: config.storeURL.appendingPathComponent("team/.gpg-id"), atomically: true, encoding: .utf8)
+
+        let found = try await RecipientCheck.run(entries: all(), configuration: config).sorted { $0.entry < $1.entry }
+        #expect(found.map(\.entry) == ["copied", "team/x"])
+        #expect(found.map(\.keyFolder) == ["", "team"])
+        #expect(found.allSatisfy { $0.extra == [mate.name] && $0.missing.isEmpty && $0.readableByYou })
+
+        try await editor.setRecipients([me.fingerprint], forFolder: "team")
+        #expect(try await RecipientCheck.run(entries: all(), configuration: config).map(\.entry) == ["copied"])
+    }
+
+    /// Replacing your key with a new one: every .gpg-id naming it changes, and each folder's
+    /// entries end up encrypted for the new key only.
+    @Test func replacesAKeyAcrossTheStore() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        try await sandbox.gpg(["--batch", "--pinentry-mode", "loopback", "--passphrase", "",
+                               "--quick-gen-key", "New Me <new@pass-macos.invalid>", "default", "default", "never"])
+        let config = sandbox.config
+        let editor = StoreEditor(configuration: config, trash: { _ in Issue.record("tried to use the real Trash") })
+        var keys = await Recipients.publicKeys(configuration: config)
+        let old = try #require(keys.first { $0.name.contains("Test") })
+        let new = try #require(keys.first { $0.name.contains("New Me") })
+        try await sandbox.insert("a", "one\n")
+        try await sandbox.insert("work/b", "two\n")
+        try await editor.setRecipients(["test@pass-macos.invalid"], forFolder: "work") // by email
+
+        keys = await Recipients.publicKeys(configuration: config)
+        #expect(KeyRotation.keysInUse(storeRoot: config.storeURL, keys: keys) == [old])
+        let plan = KeyRotation.plan(replacing: old, with: new, keys: keys, storeRoot: config.storeURL)
+        #expect(plan.map(\.folder) == ["work", ""])
+        for change in plan { try await editor.setRecipients(change.recipients, forFolder: change.folder) }
+
+        for folder in ["", "work"] {
+            #expect(StorePaths.recipients(forFolder: folder, in: config.storeURL)?.recipients == [new.fingerprint])
+        }
+        let files = ["a", "work/b"].map { config.storeURL.appendingPathComponent($0 + ".gpg") }
+        let ids = try await RecipientCheck.keyIDs(of: files, configuration: config)
+        let newIDs = Set(([new.fingerprint] + new.subkeyFingerprints).map { String($0.suffix(16)) })
+        #expect(ids.allSatisfy { ($0 ?? []).allSatisfy(newIDs.contains) && !($0 ?? []).isEmpty })
+        #expect(try await RecipientCheck.run(entries: ["a", "work/b"], configuration: config) == [])
+        #expect(KeyRotation.plan(replacing: old, with: new, keys: keys, storeRoot: config.storeURL).isEmpty)
+    }
+
     /// pass init -p: a folder gets its own keys, every entry in it is re-encrypted for them and
     /// committed; an empty list hands the folder back to its parent's keys.
     @Test func changesWhoCanReadAFolder() async throws {

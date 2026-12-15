@@ -7,6 +7,17 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
 ## [Unreleased]
 
 ### Added
+- **Import a Key…** in Who Can Read and Replace a Key: import a teammate's public key from a file,
+  pasted text, or their mail domain (Web Key Directory, over https; no key servers). You see the
+  keys and their fingerprints before anything is imported, and confirm you checked the fingerprint
+  with its owner. Secret keys are refused. The app never signs or trusts the key for you.
+- **Encrypted for other keys** in the health report: entries not encrypted for exactly the keys in
+  their folder's `.gpg-id` (copied in by hand, or added on another Mac after a change), found
+  without decrypting. A Re-encrypt button per folder fixes them with `pass init -p`.
+- **Replace a Key…** (Pass for macOS menu, or the tree's context menu at the top level): swap one key
+  for another in every `.gpg-id` that names it, for example when you or a teammate move to a new key.
+  Shows the folders first, asks for Touch ID once, re-encrypts them one by one with progress, and
+  if one fails, stops there and says which folders are done.
 - **Create a key while setting up a store** (Create a Key… in Set Up a Password Store): enter a name,
   an email and an expiry (2 years by default), and gpg creates the key with its default algorithms.
   gpg asks for the passphrase in its own pinentry window, so the app never sees it. Then the key is

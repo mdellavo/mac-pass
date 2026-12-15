@@ -170,6 +170,26 @@ import Testing
         let dates = GitInfo.parseLastChanges(log, prefix: "store/")
         #expect(dates == ["web/a": Date(timeIntervalSince1970: 1_700_000_000), "web/b": Date(timeIntervalSince1970: 1_700_000_000)])
     }
+
+    /// Recipient mismatches join the report: on an entry that has other issues, or as a new one,
+    /// and a second check replaces the first.
+    @Test func addsEntriesEncryptedForOtherKeys() {
+        var report = HealthReport(findings: [HealthFinding(node: node("weak"), issues: [.weak: "About 20 bits"])],
+                                  checked: 3, failures: 0, binary: 0, breachError: nil, breachChecked: false,
+                                  hosts: [:], date: .now)
+        let nodes = ["weak": node("weak"), "team/x": node("team/x")]
+        func mismatch(_ entry: String, _ folder: String) -> RecipientCheck.Mismatch {
+            RecipientCheck.Mismatch(entry: entry, keyFolder: folder, missing: [], extra: ["Mate"], readableByYou: true)
+        }
+        report.setKeyMismatches([mismatch("weak", ""), mismatch("team/x", "team"), mismatch("gone", "")], nodes: nodes)
+        #expect(report.findings(with: .wrongKeys).map(\.node.path) == ["team/x", "weak"])
+        #expect(report.findings.first { $0.node.path == "weak" }?.issues.count == 2)
+        #expect(report.keyFolders == ["weak": "", "team/x": "team", "gone": ""])
+        #expect(report.findings(with: .wrongKeys).first?.issues[.wrongKeys] == "Also encrypted for Mate")
+
+        report.setKeyMismatches([], nodes: nodes)
+        #expect(report.findings.map(\.node.path) == ["weak"] && report.issueCounts[.wrongKeys] == nil)
+    }
 }
 
 import CoreGraphics
