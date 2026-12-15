@@ -6,6 +6,8 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
 ### Added
 - **Import a Key…** in Who Can Read and Replace a Key: import a teammate's public key from a file,
   pasted text, or their mail domain (Web Key Directory, over https; no key servers). You see the
@@ -171,7 +173,8 @@ First release, read-only.
 - Entry history from git, and Auto-Type into the app you were using.
 - Setup check for gpg, pass, pinentry-mac, keys and the store.
 
-[Unreleased]: https://github.com/mdellavo/pass-macos/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/mdellavo/pass-macos/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/mdellavo/pass-macos/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/mdellavo/pass-macos/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/mdellavo/pass-macos/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mdellavo/pass-macos/compare/v0.2.0...v0.3.0
