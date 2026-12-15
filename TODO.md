@@ -2,7 +2,7 @@
 
 Features still to build, from four sources:
 
-1. **pass itself**: commands, options and extensions the app doesn't use yet.
+1. **pass itself**: commands, options and extensions the app doesn't use yet, and the gpg setup under it.
 2. **Git**: more of the store's git history and sync, beyond commit, fetch, pull and push.
 3. **1Password** and **KeePassXC**: features those apps have that would fit a pass front end.
 4. **Housekeeping**: distribution, quality and polish.
@@ -63,6 +63,48 @@ Items ticked below shipped since this list was first written; `CHANGELOG.md` say
       for people who use them (smartcards, a specific subkey). Check that the setup check explains
       them.
 - [ ] **Maybe: Copy any line by number** (`pass show -c N`). Copying a field covers almost all of this.
+
+### Keys and gpg
+
+The app never handles private keys or passphrases: pinentry asks for them, and the app never edits the
+user's config or keyring trust. These items read gpg's state, or run gpg so that gpg does the asking.
+
+- [ ] **Next: Warn before your key expires.** A setup check and a health report line for secret keys
+      and encryption subkeys that expire within 30 days or have already expired.
+  - Read the expiry from `gpg --list-secret-keys --with-colons` (field 7), which `Diagnostics` already
+    runs.
+  - An expired encryption subkey makes `pass insert` fail with an unclear error. Classify that error
+    too, and point to `gpg --quick-set-expire` as a command to copy.
+- [ ] **Next: Detect two gpg installs.** GPG Suite and Homebrew gpg installed together mean two agents,
+      sockets that don't match, and the wrong pinentry.
+  - Add a setup check that finds both and compares `gpgconf --list-dirs agent-socket` for each one.
+  - Explain which one the app uses (`PassConfiguration`), with a command to copy. Never fix it for the
+    user.
+- [ ] **Later: Find entries encrypted for the wrong keys.** Compare each entry's recipients with its
+      folder's `.gpg-id`.
+  - Read the recipients with `gpg --list-packets --batch` (or `--list-only`) on the ciphertext. That
+    reads packet headers only, so it never decrypts or prompts.
+  - Catches entries added on another machine after a recipient change, files copied in by hand, and
+    entries no key on this Mac can open.
+  - Show it in the health report, with "Re-encrypt this folder" as the fix (`pass init -p`, the same
+    path as the recipients sheet).
+  - Recipients are key IDs, not secrets, but list entry names only, as the rest of the report does.
+- [ ] **Later: Import a public key** in the recipients sheet, from a file, the clipboard or WKD
+      (`gpg --locate-keys`).
+  - Show the fingerprint, and ask the user to check it out of band before adding it.
+  - The app doesn't sign or trust the key. If gpg refuses to encrypt to an untrusted key, show the
+    `--lsign-key` command to copy (see Won't do).
+- [ ] **Later: Rotate a key across the store.** Replace an old key ID with a new one in every
+      `.gpg-id` that lists it, then re-encrypt each folder with `pass init -p`. Show the folders first,
+      then progress per folder. Stop at the first failure and say which folders are done.
+- [ ] **Later: Create a key during store setup** (`gpg --quick-generate-key`, or `--full-generate-key`
+      for choices). gpg asks for the passphrase through pinentry, never the app. Then use the new
+      fingerprint for `pass init`. Suggest an expiry date, and mention the revocation certificate gpg
+      writes to `openpgp-revocs.d`.
+- [ ] **Won't do: Export or back up secret keys.** The app never handles private keys. Documentation
+      can point to `gpg --export-secret-keys` and paperkey instead.
+- [ ] **Won't do: Sign or trust keys for the user** (`--lsign-key`, `--edit-key trust`). It changes the
+      keyring's trust model. Show the command to copy instead, as the app does for config.
 
 ### Extensions (`.extensions`, `PASSWORD_STORE_ENABLE_EXTENSIONS`)
 
@@ -245,6 +287,8 @@ rewrite stays Delete Permanently.
 - [ ] **Later: Hardware keys** (KeePassXC's YubiKey challenge-response). For pass this is gpg's job: a
       YubiKey with OpenPGP works today through gpg-agent and `pinentry-mac`. Document it, and make the
       setup check recognize smartcard keys (`gpg --card-status`).
+  - Classify smartcard errors from gpg's stderr into plain sentences: "Insert your security key",
+    "Touch your key", and a PIN that is blocked (with `gpg --card-edit` → `unblock` as a command to copy).
 - [ ] **Won't do: Apple Watch unlock and cloud sync.** Sync is git's job in pass. Watch unlock is
       covered by `LAContext` on Macs that support it, with no extra work.
 
