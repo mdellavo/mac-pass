@@ -69,7 +69,7 @@ Items ticked below shipped since this list was first written; `CHANGELOG.md` say
 The app never handles private keys or passphrases: pinentry asks for them, and the app never edits the
 user's config or keyring trust. These items read gpg's state, or run gpg so that gpg does the asking.
 
-- [ ] **Next: Warn before your key expires.** A setup check and a health report line for secret keys
+- [x] **Warn before your key expires.** A setup check and a health report line for secret keys
       and encryption subkeys that expire within 30 days or have already expired.
   - Read the expiry from `gpg --list-secret-keys --with-colons` (field 7), which `Diagnostics` already
     runs.

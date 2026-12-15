@@ -804,6 +804,52 @@ struct IntegrationTests {
         #expect(KeyRotation.plan(replacing: old, with: new, keys: keys, storeRoot: config.storeURL).isEmpty)
     }
 
+    /// A key that expired years ago (made with gpg's faked clock) and one whose encryption subkey
+    /// expires in 10 days: both are reported, and saving for the expired one fails with a clear error.
+    @Test func warnsAboutExpiringKeys() async throws {
+        let sandbox = try await TestSandbox.make()
+        defer { sandbox.tearDown() }
+        let config = sandbox.config
+        #expect(await KeyExpiryCheck.check(configuration: config).isEmpty) // the sandbox key never expires
+
+        try await sandbox.gpg(["--batch", "--pinentry-mode", "loopback", "--passphrase", "", "--faked-system-time", "20200101T000000",
+                               "--quick-gen-key", "Old Key <old@pass-macos.invalid>", "default", "default", "1y"])
+        try await sandbox.gpg(["--batch", "--pinentry-mode", "loopback", "--passphrase", "",
+                               "--quick-gen-key", "Soon <soon@pass-macos.invalid>", "ed25519", "cert", "never"])
+        let soon = try #require(await Recipients.publicKeys(configuration: config).first { $0.name.hasPrefix("Soon") })
+        try await sandbox.gpg(["--batch", "--pinentry-mode", "loopback", "--passphrase", "",
+                               "--quick-add-key", soon.fingerprint, "cv25519", "encr", "10d"])
+        #expect(await KeyExpiryCheck.check(configuration: config).isEmpty) // not used by the store yet
+
+        // By fingerprint: with an email line, gpg itself would look an expired key up on the network.
+        // (Recipients.publicKeys drops an expired key's user ids, so ask gpg for it by address.)
+        let oldListing = try await sandbox.gpg(["--with-colons", "--list-keys", "old@pass-macos.invalid"]).stdoutText
+        let old = try #require(KeyExpiryCheck.parse(oldListing).first?.primary)
+        for folder in ["old", "soon"] {
+            try FileManager.default.createDirectory(at: config.storeURL.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
+        try (old.fingerprint + "\n").write(to: config.storeURL.appendingPathComponent("old/.gpg-id"), atomically: true, encoding: .utf8)
+        try (soon.fingerprint + "\n").write(to: config.storeURL.appendingPathComponent("soon/.gpg-id"), atomically: true, encoding: .utf8)
+
+        let warnings = await KeyExpiryCheck.check(configuration: config)
+        #expect(warnings.map(\.name) == ["Old Key <old@pass-macos.invalid>", "Soon <soon@pass-macos.invalid>"])
+        #expect(warnings.map(\.part) == [.key, .encryptionSubkey])
+        #expect(warnings.map(\.isYours) == [true, true])
+        #expect(warnings.first?.isExpired() == true)
+        #expect((9...10).contains(warnings.last?.daysLeft() ?? -1))
+        let checks = await Diagnostics.run(configuration: config).filter { $0.id.hasPrefix("key-expiry") }
+        #expect(checks.count == 2 && checks.allSatisfy { $0.status == .warning && $0.fixCommand != nil })
+
+        let editor = StoreEditor(configuration: config, trash: { _ in Issue.record("tried to use the real Trash") })
+        do {
+            try await editor.insert("old/site", text: "pw\n", replacing: false)
+            Issue.record("saved for an expired key")
+        } catch let error as PassError {
+            guard case .cannotEncrypt(let recipient, _) = error else { Issue.record("unexpected \(error)"); return }
+            #expect(recipient == old.fingerprint)
+        }
+    }
+
     /// pass init -p: a folder gets its own keys, every entry in it is re-encrypted for them and
     /// committed; an empty list hands the folder back to its parent's keys.
     @Test func changesWhoCanReadAFolder() async throws {

@@ -64,6 +64,8 @@ public struct HealthReport: Sendable, Equatable {
     /// Hosts from `url:` fields, for site icons (in memory only).
     public var hosts: [String: String]
     public var date: Date
+    /// The store's keys that expired or expire soon (`KeyExpiryCheck`).
+    public var keyWarnings: [KeyExpiryWarning] = []
     /// For entries with `.wrongKeys`: the folder whose `.gpg-id` applies, to re-encrypt.
     public var keyFolders: [String: String] = [:]
 

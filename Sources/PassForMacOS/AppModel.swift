@@ -205,6 +205,12 @@ final class AppModel {
     @ObservationIgnored private var requestedIcons: Set<String> = []
     @ObservationIgnored private let iconCache = SiteIconCache(directory: SiteIconCache.defaultDirectory)
     private(set) var diagnostics: [DiagnosticCheck] = []
+    /// Keys the store encrypts for that expired or expire soon (`KeyExpiryCheck`), for the line
+    /// under the tree. Names and dates only.
+    private(set) var keyExpiryWarnings: [KeyExpiryWarning] = []
+    /// Warnings dismissed from the tree until the next launch, by fingerprint.
+    var dismissedKeyWarnings: Set<String> = []
+    private var lastKeyExpiryCheck: Date?
     /// Reveal keys (see `RevealKey`) currently showing their plain text.
     private(set) var revealed: Set<String> = []
     private(set) var clipboardNotice: ClipboardNotice?
@@ -636,6 +642,27 @@ final class AppModel {
 
     func runDiagnostics() async {
         diagnostics = await Diagnostics.run(configuration: configuration)
+        await refreshKeyExpiry()
+    }
+
+    func refreshKeyExpiry() async {
+        let configuration = configuration
+        let warnings = await KeyExpiryCheck.check(configuration: configuration)
+        guard configuration == self.configuration else { return } // the store changed meanwhile
+        keyExpiryWarnings = warnings
+        lastKeyExpiryCheck = .now
+    }
+
+    /// Checks again when the app comes back after a while, so a key that expires while the app
+    /// stays open is noticed. Reads the keyring only.
+    func refreshKeyExpiryIfStale() {
+        guard didBootstrap, let last = lastKeyExpiryCheck, Date.now.timeIntervalSince(last) > 6 * 3600 else { return }
+        Task { await refreshKeyExpiry() }
+    }
+
+    /// The warnings still shown under the tree.
+    var visibleKeyExpiryWarnings: [KeyExpiryWarning] {
+        keyExpiryWarnings.filter { !dismissedKeyWarnings.contains($0.fingerprint) }
     }
 
     // MARK: Selection and decryption
@@ -1819,6 +1846,7 @@ extension AppModel {
                 if let mismatches = try? await RecipientCheck.run(entries: entries.map(\.path), configuration: configuration) {
                     report.setKeyMismatches(mismatches, nodes: Dictionary(entries.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a }))
                 }
+                report.keyWarnings = await KeyExpiryCheck.check(configuration: configuration)
                 guard !Task.isCancelled, let self else { return }
                 self.health = .finished(report)
                 for (path, host) in report.hosts where self.siteHosts[path] != host { self.siteHosts[path] = host }
@@ -2277,6 +2305,7 @@ extension AppModel {
         siteHosts = [:]
         deletedEntries = []
         syncProblem = nil
+        keyExpiryWarnings = []
         searchText = ""
         favorites = UserDefaults.standard.stringArray(forKey: Self.storeKey(SettingsKey.favorites)) ?? []
         recents = UserDefaults.standard.stringArray(forKey: Self.storeKey(SettingsKey.recents)) ?? []

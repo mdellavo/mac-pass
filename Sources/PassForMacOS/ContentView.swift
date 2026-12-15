@@ -168,6 +168,23 @@ struct SidebarView: View {
                         }
                         .foregroundStyle(.orange)
                     }
+                    if let warning = model.visibleKeyExpiryWarnings.first {
+                        let others = model.visibleKeyExpiryWarnings.count - 1
+                        HStack(spacing: 4) {
+                            Button { model.showDiagnostics = true } label: {
+                                Label(warning.summary() + (others > 0 ? " (+\(others) more)" : ""),
+                                      systemImage: warning.isExpired() ? "key.slash" : "calendar.badge.exclamationmark")
+                            }
+                            .buttonStyle(.plain)
+                            .help(warning.detail() + " Click for details.")
+                            Button {
+                                model.dismissedKeyWarnings.formUnion(model.visibleKeyExpiryWarnings.map(\.fingerprint))
+                            } label: { Image(systemName: "xmark") }
+                                .buttonStyle(.plain)
+                                .help("Dismiss until Pass for macOS opens again")
+                        }
+                        .foregroundStyle(warning.isExpired() ? .red : .orange)
+                    }
                     if let git = model.gitStatus {
                         HStack(spacing: 4) {
                             Button { model.showIncomingAndOutgoing() } label: { GitStatusLine(status: git) }

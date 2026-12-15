@@ -139,7 +139,10 @@ Run `swift test` before finishing any change. Keep the build free of warnings.
   lookup uses https only, an ephemeral session, redirects within the site, no key servers, and keeps only keys
   with a user id for the address asked. `KeyRotation.plan` rewrites only `.gpg-id` lines that resolve to the
   old key; `AppModel.replaceKey` authenticates once, runs `pass init -p` per folder (deepest first) and stops at
-  the first failure (`KeyRotationError` lists what's done).
+  the first failure (`KeyRotationError` lists what's done). `KeyExpiryCheck` reads `gpg --list-keys` only, for keys
+  named in any `.gpg-id` (yours and teammates'), and keeps expired user ids so email lines still match. Its
+  warnings go to the setup check, the line under the tree (`keyExpiryWarnings`, refreshed with the setup check
+  and when the app comes back after 6 hours) and the health report. Fix commands are shown, never run.
 - **Store setup** (`StoreSetup`, `StoreSetupSheet`): new stores go through `pass init -- <fingerprints>` and
   `pass git init`; clones through `GitSync.clone` (`-c protocol.ext.allow=never`, `--` before the address, a
   timeout, and nothing left behind on failure). `StoreSetup.validateRemote` refuses options, `transport::`

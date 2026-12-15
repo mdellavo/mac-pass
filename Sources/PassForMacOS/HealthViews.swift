@@ -70,7 +70,8 @@ struct HealthReportList: View {
         VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(report.findings.isEmpty ? "No problems found" : "\(report.findings.count) of \(report.checked) entries need attention")
+                    Text(report.findings.isEmpty ? (report.keyWarnings.isEmpty ? "No problems found" : "A key needs attention")
+                         : "\(report.findings.count) of \(report.checked) entries need attention")
                         .font(.headline)
                     Text(summary).font(.caption).foregroundStyle(.secondary)
                     if let error = report.breachError {
@@ -82,11 +83,37 @@ struct HealthReportList: View {
             }
             .padding(12)
             Divider()
-            if report.findings.isEmpty {
+            if report.findings.isEmpty && report.keyWarnings.isEmpty {
                 ContentUnavailableView("No Problems Found", systemImage: "checkmark.seal",
                                        description: Text("Nothing weak, reused, old, expired or on plain http."))
             } else {
                 List {
+                    if !report.keyWarnings.isEmpty {
+                        Section {
+                            ForEach(report.keyWarnings) { warning in
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(warning.summary())
+                                    Text(warning.expires.formatted(date: .long, time: .omitted) + " · " + warning.name)
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        } header: {
+                            HStack {
+                                Label("Keys expiring", systemImage: "calendar.badge.exclamationmark").foregroundStyle(.red)
+                                Spacer()
+                                Text("\(report.keyWarnings.count)").monospacedDigit().foregroundStyle(.secondary)
+                            }
+                        } footer: {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text("Once a key expires, gpg won’t encrypt for it, so pass can’t save entries in the folders that use it. Reading still works.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Button("Show How to Fix…") {
+                                    model.showMainWindow()
+                                    model.showDiagnostics = true
+                                }.controlSize(.small)
+                            }
+                        }
+                    }
                     ForEach(HealthIssue.allCases.filter { counts[$0] != nil }) { issue in
                         Section {
                             ForEach(report.findings(with: issue)) { finding in

@@ -19,6 +19,9 @@ struct PassForMacOSApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
                     model.concealAll()
                 }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    model.refreshKeyExpiryIfStale()
+                }
         }
         .commands {
             CommandGroup(after: .appInfo) {

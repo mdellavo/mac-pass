@@ -6,6 +6,14 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
 
 ## [Unreleased]
 
+### Added
+- **Warnings before a key expires**: when a key the store encrypts for (yours or a teammate's) has
+  expired or expires within 30 days, a line under the tree says so, and the setup check explains
+  what stops working and gives the `gpg --quick-set-expire` command for your own keys. The health
+  report lists them too. Only the keyring is read: nothing is decrypted.
+- Saving for a key gpg won't use (expired, revoked or missing) now says which key and what to do,
+  instead of gpg's last line.
+
 ## [0.5.0] - 2026-12-15
 
 ### Added

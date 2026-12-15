@@ -64,6 +64,11 @@ public enum Diagnostics {
                         detail: "No secret keys found, so nothing can be decrypted. Import your key with gpg --import."))
         }
 
+        // Keys the store encrypts for that expired or expire soon (no output without a store).
+        if configuration.tools.gpg != nil, !KeyExpiryCheck.storeRecipients(storeRoot: configuration.storeURL).isEmpty {
+            checks += KeyExpiryCheck.diagnostics(await KeyExpiryCheck.check(configuration: configuration))
+        }
+
         // Store
         let store = configuration.storeURL
         var isDirectory: ObjCBool = false
