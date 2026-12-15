@@ -6,6 +6,8 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
 ### Added
 - **Warnings before a key expires**: when a key the store encrypts for (yours or a teammate's) has
   expired or expires within 30 days, a line under the tree says so, and the setup check explains
@@ -181,7 +183,8 @@ First release, read-only.
 - Entry history from git, and Auto-Type into the app you were using.
 - Setup check for gpg, pass, pinentry-mac, keys and the store.
 
-[Unreleased]: https://github.com/mdellavo/pass-macos/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/mdellavo/pass-macos/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/mdellavo/pass-macos/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/mdellavo/pass-macos/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/mdellavo/pass-macos/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/mdellavo/pass-macos/compare/v0.3.0...v0.4.0
