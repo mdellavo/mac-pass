@@ -207,12 +207,23 @@ final class DemoDirector {
 
         // Settings.
         UserDefaults.standard.set("security", forKey: "settingsTab")
+        // The window that appears, not another one left open (the health report's).
+        let beforeSettings = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
         model.openSettingsWindow?()
         await pause(1.2)
         if let settings = NSApp.windows.first(where: {
-            $0.isVisible && $0 !== window && !($0 is NSPanel) && $0.styleMask.contains(.titled) && $0.frame.width > 300
+            $0.isVisible && !beforeSettings.contains(ObjectIdentifier($0)) && !($0 is NSPanel)
+                && $0.styleMask.contains(.titled) && $0.frame.width > 300
         }) {
             save(settings, "settings")
+            // PASS_MACOS_DEMO_ALL_SETTINGS=1 also saves every tab, to review the layout.
+            if ProcessInfo.processInfo.environment["PASS_MACOS_DEMO_ALL_SETTINGS"] == "1" {
+                for tab in ["general", "stores", "security", "privacy", "autoType", "advanced"] {
+                    UserDefaults.standard.set(tab, forKey: "settingsTab")
+                    await pause(1.0)
+                    save(settings, "settings-\(tab)")
+                }
+            }
             settings.close()
         }
 

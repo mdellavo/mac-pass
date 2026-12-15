@@ -3,6 +3,7 @@
 # Uses a debug build with its own bundle id, so your Pass for macOS settings are not touched.
 #
 # Usage: scripts/capture-screenshots.sh [output-dir]   (default: docs/images)
+# PASS_MACOS_DEMO_ALL_SETTINGS=1 also saves every Settings tab as settings-<tab>.png, to review them.
 #
 # With PASS_MACOS_DEMO_SCENARIO=watch-check it instead checks how the app follows changes made
 # to the store on disk (renames, edits, deletions), prints PASS/FAIL lines and exits non-zero on

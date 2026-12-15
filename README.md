@@ -75,7 +75,7 @@ and your phone app keep working alongside it.
   before you leave out your own key, and about keys gpg won't use until you've signed them.
 - **Several stores**, for example personal and team: switch from the menu above the tree or with
   File ▸ Switch Store (⌃⌘1 to ⌃⌘9). Each keeps its own favorites and recents. Add, rename, reorder
-  and remove them in Settings ▸ General; removing only takes a store off the list.
+  and remove them in Settings ▸ Stores; removing only takes a store off the list.
 - **Live updates** when other tools change the store (`pass`, Finder, `git pull`, a sync app). Renamed
   or moved entries and folders keep their selection, favorite and expanded state; an open entry that
   changes on disk offers to reload; Refresh (⌘R) rescans everything

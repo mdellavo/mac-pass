@@ -23,7 +23,7 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
   gpg asks for the passphrase in its own pinentry window, so the app never sees it. Then the key is
   chosen for the new store, and the sheet says where gpg saved the revocation certificate and how
   to back up the key.
-- **Sync at launch** (Settings ▸ General ▸ Git, off by default): pulls, then pushes, in the
+- **Sync at launch** (Settings ▸ Stores, off by default): pulls, then pushes, in the
   background when the app opens. If it fails (offline, or both sides changed), a line under the
   tree says so instead of an alert.
 - **Who Can Read** a folder or the whole store (Change… next to "Encrypted for", or the tree's context
@@ -31,7 +31,7 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
   commits, with a progress bar. Warns before you leave out all of your own keys, about keys gpg won't
   encrypt to until you trust them, and about keys missing from your keyring. Asks for Touch ID first.
 - **Several stores**: a switcher above the tree and File ▸ Switch Store (⌃⌘1 to ⌃⌘9), with a list
-  in Settings ▸ General to add, rename, reorder and remove stores (removing never touches the
+  in Settings ▸ Stores to add, rename, reorder and remove stores (removing never touches the
   folder). Each store keeps its own favorites and recents. Switching drops everything decrypted
   from the other store.
 - **Create or clone a store** (Pass for macOS menu, Settings, the setup check, or the empty sidebar):
@@ -42,7 +42,7 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
   fields open in Maps, and secret numbers written in groups (card and account numbers) have a second
   copy button that leaves out the spaces. Card expiry dates (`08/27`, `08/2027`) count as expiry
   dates, so expired cards get the warning.
-- **Push after each change** (Settings ▸ General ▸ Git, off by default): a moment after a save,
+- **Push after each change** (Settings ▸ Stores, off by default): a moment after a save,
   rename, move, duplicate, delete, restore or commit made in the app, pulls (fast-forward only), then
   pushes, once for a burst of changes. A failure shows as a line under the tree, not an alert.
 - **Incoming and Outgoing Changes** (Git menu, ⇧⌃⌘K, or click the branch under the tree): fetches,
@@ -52,10 +52,16 @@ and versions follow [Semantic Versioning](https://semver.org/). Install or upgra
   pass, encrypted for the folder's current keys, and commits. The version it replaces stays in history.
 
 ### Changed
+- **Settings in six short tabs** instead of two long ones: General (app, Quick Access), Stores (the
+  store list, git sync), Security (unlocking, locking, screen capture), Privacy (clipboard, showing
+  secrets, recents, and everything that uses the network, now including the breach check), Auto-Type,
+  and Advanced (how entries are decrypted, where gpg, pass and git were found, with Check Setup and a
+  folder picker). Explanations are shorter and left-aligned, the recents count shows with Clear, and
+  store names no longer show a stray "Name" label.
 - The expiry banner says "This entry has expired" rather than "This password has expired", since
   the date can belong to a card or a key.
 - An `address:` field that isn't a website is now an address, not a URL.
-- Settings ▸ General lists your stores instead of a single store location. Favorites and recents
+- Settings ▸ Stores lists your stores instead of a single store location. Favorites and recents
   you had stay with the store you were using.
 
 ## [0.4.1] - 2026-12-14

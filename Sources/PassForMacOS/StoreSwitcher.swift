@@ -73,7 +73,7 @@ struct StoreListSettings: View {
         } header: {
             Text("Password Stores")
         } footer: {
-            Text("Switch with File ▸ Switch Store (⌃⌘1 to ⌃⌘9) or the menu above the tree. Each store keeps its own favorites and recents; other settings are shared. Removing a store here only takes it off the list: its folder stays where it is.")
+            SettingsFooter("Switch with File ▸ Switch Store (⌃⌘1 to ⌃⌘9) or the menu above the tree. Each store keeps its own favorites and recents; other settings are shared. Removing a store here only takes it off the list: its folder stays where it is.")
         }
     }
 }
@@ -90,8 +90,10 @@ private struct StoreListRow: View {
                 .foregroundStyle(isCurrent ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
                 .help(isCurrent ? "Shown now" : "")
             VStack(alignment: .leading, spacing: 2) {
-                TextField("Name", text: $name)
+                TextField("", text: $name, prompt: Text("Name"))
+                    .labelsHidden()
                     .textFieldStyle(.plain)
+                    .multilineTextAlignment(.leading)
                     .font(.body.weight(.medium))
                     .onSubmit { model.renameStore(store, to: name) }
                 Text(location)
@@ -102,7 +104,9 @@ private struct StoreListRow: View {
                     .help(location)
             }
             Spacer()
-            if !isCurrent {
+            if isCurrent {
+                Text("Shown now").font(.caption).foregroundStyle(.secondary)
+            } else {
                 Button("Switch") { model.switchStore(to: store) }
                     .disabled(!model.canSwitchStore)
                 Button { model.removeStore(store) } label: { Image(systemName: "minus.circle") }
